@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GA Smart System — Power Monitoring DM6200H</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' };
+        // Tema default = GELAP (seperti dashboard pertama). Pilihan tersimpan di browser.
+        try { if (localStorage.getItem('ga_theme') === 'light') document.documentElement.classList.remove('dark'); } catch (e) {}
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+        .card { transition: box-shadow .2s ease, transform .2s ease; }
+        .card:hover { box-shadow: 0 8px 24px rgba(15,23,42,.12); transform: translateY(-1px); }
+    </style>
+</head>
+<body class="bg-[#f4f5f7] dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen">
+<div class="flex">
+
+    <!-- ================= SIDEBAR ================= -->
+    <aside class="hidden lg:flex flex-col w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 min-h-screen sticky top-0">
+        <div class="flex flex-col items-center gap-2 py-8 border-b border-slate-100 dark:border-slate-800">
+            <img id="logo-ga" src="logo-ga.png" alt="GA-SS" class="w-20 h-20 rounded-full shadow"
+                 onerror="this.style.display='none';const f=document.getElementById('logo-fb');f.classList.remove('hidden');f.classList.add('flex');">
+            <div id="logo-fb" class="hidden w-20 h-20 rounded-full bg-red-600 text-white items-center justify-center font-black text-xl shadow">GA</div>
+            <div class="text-red-600 dark:text-red-500 font-extrabold text-lg leading-tight text-center">GA Smart System</div>
+            <div class="text-xs text-slate-400">Power Monitoring · Mess KM 98</div>
+        </div>
+        <nav class="flex-1 px-4 py-6 space-y-1 text-sm font-medium">
+            <a href="#" class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400">
+                <span>&#9632;</span> Dashboard
+            </a>
+            <a href="#chart-card" class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800">
+                <span>&#128200;</span> Grafik Beban
+            </a>
+            <a href="#dse-card" class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800">
+                <span>&#9881;</span> Engine (DeepSea)
+            </a>
+        </nav>
+        <div class="px-6 py-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
+            Schneider DM6200H &middot; via MQTT<br>Version 1.1
+        </div>
+    </aside>
+
+    <!-- ================= KONTEN ================= -->
+    <div class="flex-1 min-w-0">
+
+        <!-- Topbar -->
+        <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40 px-4 lg:px-8 py-3 flex justify-between items-center gap-3">
+            <div class="flex items-center gap-3">
+                <img src="logo-ga.png" class="w-9 h-9 rounded-full lg:hidden" onerror="this.style.display='none'">
+                <h1 class="text-lg lg:text-xl font-extrabold text-red-600 dark:text-red-500 tracking-tight">Dashboard Monitoring Power</h1>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="theme-btn" title="Ganti tema terang/gelap"
+                        class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center justify-center text-lg hover:bg-slate-50 dark:hover:bg-slate-700">
+                    <span id="theme-icon">&#9788;</span>
+                </button>
+                <div class="hidden sm:block text-right leading-tight bg-red-600 text-white rounded-xl px-4 py-1.5 shadow">
+                    <div id="date-day" class="text-[11px] font-semibold opacity-90">--</div>
+                    <div id="date-full" class="text-sm font-bold">--</div>
+                </div>
+            </div>
+        </header>
+
+        <main class="p-4 lg:p-8 space-y-6 max-w-[1400px]">
+
+            <!-- Greeting -->
+            <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                        <div class="text-slate-400 text-sm" id="greet-time">Selamat datang,</div>
+                        <div class="text-2xl font-extrabold text-slate-800 dark:text-slate-100">Power Monitoring DM6200H &#128640;</div>
+                        <div class="text-sm text-slate-400 mt-1">Data realtime via MQTT &middot; update terakhir: <span id="last-update" class="font-semibold text-slate-600 dark:text-slate-300">--:--:--</span></div>
+                    </div>
+                    <div class="flex gap-3">
+                        <div class="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-center">
+                            <div class="text-[11px] text-slate-400">Frekuensi</div>
+                            <div class="font-mono font-bold text-lg text-slate-800 dark:text-slate-100"><span id="main-freq">--.--</span> <span class="text-xs text-slate-400">Hz</span></div>
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-center">
+                            <div class="text-[11px] text-slate-400">PF Total</div>
+                            <div class="font-mono font-bold text-lg text-slate-800 dark:text-slate-100" id="main-pft">-.--</div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Status pills -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
+                    <div id="pill-broker" class="flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60">
+                        <span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Server: menghubungkan...</span>
+                    </div>
+                    <div id="pill-esp" class="flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60">
+                        <span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Modbus RTU: menunggu data</span>
+                    </div>
+                    <div id="pill-dse" class="flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60">
+                        <span class="w-2 h-2 rounded-full bg-slate-400"></span><span>DeepSea: belum tersambung</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kartu per fasa -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-red-600 bg-red-50 border border-red-100 dark:text-red-400 dark:bg-red-500/10 dark:border-red-500/30 px-2.5 py-1 rounded-lg">Phase R (L1)</span>
+                        <span class="text-xs text-slate-400">Load <span id="load1" class="font-bold text-slate-600 dark:text-slate-300">--</span>%</span>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Voltage (L-N)</span><span class="font-mono text-2xl font-extrabold" id="v1w"><span id="v1">---.-</span> <span class="text-sm text-slate-400">V</span></span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Current</span><span class="font-mono text-2xl font-extrabold text-amber-500"><span id="i1">---.-</span> <span class="text-sm text-slate-400">A</span></span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Power Factor</span><span class="font-mono font-bold" id="pf1">-.--</span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Active Power</span><span class="font-mono font-bold text-emerald-600 dark:text-emerald-400"><span id="p1">-.--</span> kW</span></div>
+                    </div>
+                    <div class="mt-4 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bar1" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
+                </div>
+                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-amber-600 bg-amber-50 border border-amber-100 dark:text-amber-400 dark:bg-amber-500/10 dark:border-amber-500/30 px-2.5 py-1 rounded-lg">Phase S (L2)</span>
+                        <span class="text-xs text-slate-400">Load <span id="load2" class="font-bold text-slate-600 dark:text-slate-300">--</span>%</span>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Voltage (L-N)</span><span class="font-mono text-2xl font-extrabold" id="v2w"><span id="v2">---.-</span> <span class="text-sm text-slate-400">V</span></span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Current</span><span class="font-mono text-2xl font-extrabold text-amber-500"><span id="i2">---.-</span> <span class="text-sm text-slate-400">A</span></span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Power Factor</span><span class="font-mono font-bold" id="pf2">-.--</span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Active Power</span><span class="font-mono font-bold text-emerald-600 dark:text-emerald-400"><span id="p2">-.--</span> kW</span></div>
+                    </div>
+                    <div class="mt-4 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bar2" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
+                </div>
+                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-50 border border-blue-100 dark:text-blue-400 dark:bg-blue-500/10 dark:border-blue-500/30 px-2.5 py-1 rounded-lg">Phase T (L3)</span>
+                        <span class="text-xs text-slate-400">Load <span id="load3" class="font-bold text-slate-600 dark:text-slate-300">--</span>%</span>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Voltage (L-N)</span><span class="font-mono text-2xl font-extrabold" id="v3w"><span id="v3">---.-</span> <span class="text-sm text-slate-400">V</span></span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Current</span><span class="font-mono text-2xl font-extrabold text-amber-500"><span id="i3">---.-</span> <span class="text-sm text-slate-400">A</span></span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Power Factor</span><span class="font-mono font-bold" id="pf3">-.--</span></div>
+                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Active Power</span><span class="font-mono font-bold text-emerald-600 dark:text-emerald-400"><span id="p3">-.--</span> kW</span></div>
+                    </div>
+                    <div class="mt-4 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bar3" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
+                </div>
+            </div>
+
+            <!-- Total + VLL + Lain-lain -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5 space-y-4">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2">Total Power <span class="normal-case text-slate-300 dark:text-slate-500">(estimasi V&times;I&times;PF)</span></h3>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-3">
+                            <div class="text-[11px] text-slate-400">Active</div>
+                            <div class="font-mono text-lg font-extrabold text-emerald-600 dark:text-emerald-400"><span id="total-kw">--.-</span><span class="text-[10px] text-slate-400"> kW</span></div>
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-3">
+                            <div class="text-[11px] text-slate-400">Reactive</div>
+                            <div class="font-mono text-lg font-extrabold text-fuchsia-600 dark:text-fuchsia-400"><span id="total-kvar">--.-</span><span class="text-[10px] text-slate-400"> kVAR</span></div>
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-3">
+                            <div class="text-[11px] text-slate-400">Apparent</div>
+                            <div class="font-mono text-lg font-extrabold text-cyan-600 dark:text-cyan-400"><span id="total-kva">--.-</span><span class="text-[10px] text-slate-400"> kVA</span></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs text-slate-400 mb-1">
+                            <span>Capacity Utilization (Max <span id="rated-kva">---</span> kVA)</span>
+                            <span id="capacity-pct" class="font-mono font-bold text-slate-600 dark:text-slate-300">--%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2.5">
+                            <div id="capacity-bar" class="bg-gradient-to-r from-red-500 to-orange-400 h-2.5 rounded-full transition-all duration-500" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2 mb-4">Voltage Line-to-Line</h3>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                            <div class="text-[11px] text-slate-400 mb-1">R-S</div>
+                            <div class="font-mono text-xl font-extrabold"><span id="vll1">---</span> <span class="text-[10px] text-slate-400">V</span></div>
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                            <div class="text-[11px] text-slate-400 mb-1">S-T</div>
+                            <div class="font-mono text-xl font-extrabold"><span id="vll2">---</span> <span class="text-[10px] text-slate-400">V</span></div>
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                            <div class="text-[11px] text-slate-400 mb-1">T-R</div>
+                            <div class="font-mono text-xl font-extrabold"><span id="vll3">---</span> <span class="text-[10px] text-slate-400">V</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2 mb-4">Lain-lain</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                            <div class="text-[11px] text-slate-400 mb-1">Arus Netral</div>
+                            <div class="font-mono text-xl font-extrabold text-orange-500"><span id="i-n">--.-</span> <span class="text-[10px] text-slate-400">A</span></div>
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                            <div class="text-[11px] text-slate-400 mb-1">Apparent / fasa (kVA)</div>
+                            <div class="font-mono text-sm font-bold text-cyan-700 dark:text-cyan-300 leading-7">
+                                <span id="s1">-.--</span> | <span id="s2">-.--</span> | <span id="s3">-.--</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Engine DeepSea -->
+            <div id="dse-card" class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                <div class="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2 mb-4">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Engine Mechanical Parameters <span class="normal-case text-slate-300 dark:text-slate-500">(DeepSea)</span></h3>
+                    <span class="flex items-center gap-2 text-xs">
+                        <span id="dse-dot" class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-600"></span>
+                        <span id="dse-status" class="text-slate-400 font-semibold">DSE: BELUM TERSAMBUNG</span>
+                    </span>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-4">
+                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                        <div class="text-[11px] text-slate-400 mb-1">Engine Speed</div>
+                        <div class="font-mono text-xl font-extrabold"><span id="eng-rpm">----</span> <span class="text-[10px] text-slate-400">RPM</span></div>
+                    </div>
+                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                        <div class="text-[11px] text-slate-400 mb-1">Coolant Temp</div>
+                        <div class="font-mono text-xl font-extrabold text-orange-500"><span id="eng-temp">--</span> <span class="text-[10px] text-slate-400">&deg;C</span></div>
+                    </div>
+                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                        <div class="text-[11px] text-slate-400 mb-1">Oil Pressure</div>
+                        <div class="font-mono text-xl font-extrabold text-indigo-500 dark:text-indigo-400"><span id="eng-press">-.-</span> <span class="text-[10px] text-slate-400">Bar</span></div>
+                    </div>
+                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                        <div class="text-[11px] text-slate-400 mb-1">Fuel Level</div>
+                        <div class="font-mono text-xl font-extrabold text-sky-500 dark:text-sky-400"><span id="eng-fuel">--.-</span> <span class="text-[10px] text-slate-400">%</span></div>
+                    </div>
+                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
+                        <div class="text-[11px] text-slate-400 mb-1">Runtime</div>
+                        <div class="font-mono text-xl font-extrabold"><span id="eng-runtime">----.-</span> <span class="text-[10px] text-slate-400">Hrs</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grafik interaktif -->
+            <div id="chart-card" class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
+                <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Grafik Realtime</h3>
+                    <div class="flex items-center gap-2">
+                        <select id="chart-metric" class="text-sm border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-red-500">
+                            <option value="kw">Daya Aktif Total (kW)</option>
+                            <option value="kva">Daya Semu Total (kVA)</option>
+                            <option value="kvar">Daya Reaktif Total (kVAR)</option>
+                            <option value="vavg">Tegangan L-N Rata-rata (V)</option>
+                            <option value="iavg">Arus Rata-rata (A)</option>
+                            <option value="pft">Power Factor Total</option>
+                            <option value="freq">Frekuensi (Hz)</option>
+                        </select>
+                        <button id="chart-clear" class="text-xs font-semibold text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 dark:text-red-400 dark:border-red-500/30 dark:bg-red-500/10 dark:hover:bg-red-500/20 rounded-lg px-3 py-2">Reset</button>
+                    </div>
+                </div>
+                <div class="h-64"><canvas id="trendChart"></canvas></div>
+            </div>
+
+            <div class="text-center text-[11px] text-slate-400 pb-6">GA Smart System &mdash; Monitoring Energi &middot; Schneider DM6200H &middot; MQTT Realtime</div>
+        </main>
+    </div>
+</div>
+
+<script>
+// ======================================================================
+//  KONFIGURASI — samakan dengan sketch DM6200H_Monitor_MQTT.ino
+//  URL otomatis: file lokal pakai ws:// (8083), hosting HTTPS pakai wss:// (8084)
+// ======================================================================
+const MQTT_CONFIG = {
+    url: (location.protocol === 'https:')
+        ? 'wss://broker.avisha.id:8084/mqtt'
+        : 'ws://broker.avisha.id:8083/mqtt',
+    options: {
+        clientId: 'dashboard-ga-' + Math.random().toString(16).slice(2, 8),
+        reconnectPeriod: 3000,
+        connectTimeout: 8000,
+        username: 'Monitoring_Genset_Mess',
+        password: 'GASmart',
+    },
+    topic: 'Monitoring_Genset_Mess/dm6200h/telemetry',
+    statusTopic: 'Monitoring_Genset_Mess/dm6200h/status',
+};
+const STALE_MS  = 15000;
+const RATED_KVA = 500;      // kapasitas maksimum (ubah sesuai panel)
+const V_MIN = 200, V_MAX = 240;   // ambang warna tegangan L-N
+
+// ---- Histori dari Google Sheets (opsional) ----
+// Isi dengan URL Web App Apps Script yang sama dengan di sketch ESP32.
+// Kosongkan ('') untuk menonaktifkan pemuatan histori.
+const HISTORY_URL = 'https://script.google.com/macros/s/AKfycbwXknnfdcr6kRHqkF91XWxeErYe4bwMyHPWjd5CmdBNhUMSq83GWjvkn2iEVTI5lx8FyA/exec';
+const HISTORY_POINTS = 60;   // jumlah titik histori dimuat saat halaman dibuka
+// ======================================================================
+
+const $ = (id) => document.getElementById(id);
+const set = (id, val, digits) => {
+    if (val === undefined || val === null || isNaN(val)) return;
+    const el = $(id);
+    if (el) el.innerText = (digits === undefined) ? val : Number(val).toFixed(digits);
+};
+let lastUpdate = 0;
+$('rated-kva').innerText = RATED_KVA;
+
+// ---------- tema terang/gelap ----------
+function isDark() { return document.documentElement.classList.contains('dark'); }
+function applyChartTheme() {
+    const grid = isDark() ? 'rgba(51,65,85,.35)' : '#eef0f3';
+    trendChart.options.scales.y.grid.color = grid;
+    trendChart.options.scales.x.grid.color = grid;
+    trendChart.update();
+}
+function setThemeIcon() { $('theme-icon').innerHTML = isDark() ? '&#9788;' : '&#9789;'; } // matahari / bulan
+$('theme-btn').addEventListener('click', () => {
+    document.documentElement.classList.toggle('dark');
+    try { localStorage.setItem('ga_theme', isDark() ? 'dark' : 'light'); } catch (e) {}
+    setThemeIcon();
+    applyChartTheme();
+});
+
+// ---------- tanggal & sapaan ----------
+(function () {
+    const now = new Date();
+    $('date-day').innerText  = now.toLocaleDateString('id-ID', { weekday: 'long' });
+    $('date-full').innerText = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+    const h = now.getHours();
+    const s = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
+    $('greet-time').innerText = s + ', semangat bekerja hari ini!';
+})();
+
+// ---------- status pills ----------
+const PILL_STYLE = {
+    ok:   { box: 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400', dot: 'bg-emerald-500 animate-pulse' },
+    warn: { box: 'border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400',             dot: 'bg-amber-500 animate-pulse' },
+    down: { box: 'border-red-200 bg-red-50 text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400',                         dot: 'bg-red-500 animate-pulse' },
+    idle: { box: 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400',                dot: 'bg-slate-400 dark:bg-slate-500' },
+};
+function pill(id, state, text) {
+    const el = $(id), st = PILL_STYLE[state] || PILL_STYLE.idle;
+    el.className = 'flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold ' + st.box;
+    el.children[0].className = 'w-2 h-2 rounded-full ' + st.dot;
+    el.children[1].innerText = text;
+}
+
+// ---------- warna ambang ----------
+function toneVolt(wrapId, v) {
+    const el = $(wrapId);
+    if (!el || v === undefined || v === null || isNaN(v)) return;
+    el.classList.remove('text-red-600', 'dark:text-red-400');
+    if (v < V_MIN || v > V_MAX) el.classList.add('text-red-600', 'dark:text-red-400');
+}
+function barColor(pct) { return pct >= 90 ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'; }
+
+// ---------- Chart interaktif ----------
+const METRICS = {
+    kw:   { label: 'Daya Aktif Total (kW)',      color: '#dc2626' },
+    kva:  { label: 'Daya Semu Total (kVA)',      color: '#0891b2' },
+    kvar: { label: 'Daya Reaktif Total (kVAR)',  color: '#c026d3' },
+    vavg: { label: 'Tegangan L-N Rata-rata (V)', color: '#f59e0b' },
+    iavg: { label: 'Arus Rata-rata (A)',         color: '#16a34a' },
+    pft:  { label: 'Power Factor Total',         color: '#64748b' },
+    freq: { label: 'Frekuensi (Hz)',             color: '#7c3aed' },
+};
+const MAX_POINTS = 60;
+const buf = { t: [] };
+Object.keys(METRICS).forEach(k => buf[k] = []);
+let curMetric = 'kw';
+
+const trendChart = new Chart($('trendChart').getContext('2d'), {
+    type: 'line',
+    data: { labels: [], datasets: [{
+        label: METRICS.kw.label, data: [],
+        borderColor: METRICS.kw.color, backgroundColor: METRICS.kw.color + '1a',
+        borderWidth: 2, fill: true, tension: 0.35, pointRadius: 0, spanGaps: true,
+    }]},
+    options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false } },
+        scales: {
+            y: { grid: { color: '#eef0f3' }, ticks: { color: '#94a3b8' } },
+            x: { grid: { color: '#eef0f3' }, ticks: { color: '#94a3b8', maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } }
+        }
+    }
+});
+setThemeIcon();
+applyChartTheme();
+
+// ---------- muat histori dari Google Sheets saat halaman dibuka ----------
+async function loadHistory() {
+    if (!HISTORY_URL) return;
+    try {
+        const r = await fetch(HISTORY_URL + '?n=' + HISTORY_POINTS);
+        const h = await r.json();
+        if (!Array.isArray(h.t) || !h.t.length) return;
+        buf.t = h.t;
+        ['kw', 'kva', 'kvar', 'vavg', 'iavg', 'pft', 'freq'].forEach(k => {
+            buf[k] = Array.isArray(h[k]) ? h[k] : [];
+        });
+        refreshChart();
+        console.log('Histori dimuat:', h.t.length, 'titik');
+    } catch (e) { console.warn('Gagal memuat histori Sheets:', e); }
+}
+loadHistory();
+
+function avgOf(arr) {
+    if (!Array.isArray(arr)) return null;
+    const n = arr.filter(x => typeof x === 'number');
+    return n.length ? n.reduce((a, b) => a + b, 0) / n.length : null;
+}
+function pushBuf(d) {
+    buf.t.push(new Date().toLocaleTimeString('id-ID', { hour12: false }));
+    buf.kw.push(typeof d.kw === 'number' ? d.kw : null);
+    buf.kva.push(typeof d.kva === 'number' ? d.kva : null);
+    buf.kvar.push(typeof d.kvar === 'number' ? d.kvar : null);
+    buf.vavg.push(avgOf(d.v));
+    buf.iavg.push(avgOf(d.i));
+    buf.pft.push(typeof d.pft === 'number' ? d.pft : null);
+    buf.freq.push(typeof d.freq === 'number' ? d.freq : null);
+    if (buf.t.length > MAX_POINTS) { buf.t.shift(); Object.keys(METRICS).forEach(k => buf[k].shift()); }
+    refreshChart();
+}
+function refreshChart() {
+    const m = METRICS[curMetric], ds = trendChart.data.datasets[0];
+    ds.label = m.label; ds.borderColor = m.color; ds.backgroundColor = m.color + '1a';
+    ds.data = buf[curMetric];
+    trendChart.data.labels = buf.t;
+    trendChart.update();
+}
+$('chart-metric').addEventListener('change', e => { curMetric = e.target.value; refreshChart(); });
+$('chart-clear').addEventListener('click', () => {
+    buf.t.length = 0; Object.keys(METRICS).forEach(k => buf[k].length = 0); refreshChart();
+});
+
+// ---------- render payload ----------
+function renderData(d) {
+    if (Array.isArray(d.v))   { set('v1', d.v[0],1);   set('v2', d.v[1],1);   set('v3', d.v[2],1);
+                                toneVolt('v1w', d.v[0]); toneVolt('v2w', d.v[1]); toneVolt('v3w', d.v[2]); }
+    if (Array.isArray(d.vll)) { set('vll1',d.vll[0],1); set('vll2',d.vll[1],1); set('vll3',d.vll[2],1); }
+    if (Array.isArray(d.i))   { set('i1', d.i[0],2);   set('i2', d.i[1],2);   set('i3', d.i[2],2); }
+    if (Array.isArray(d.pf))  { set('pf1',d.pf[0],2);  set('pf2',d.pf[1],2);  set('pf3',d.pf[2],2); }
+    if (Array.isArray(d.p))   { set('p1', d.p[0],2);   set('p2', d.p[1],2);   set('p3', d.p[2],2); }
+    if (Array.isArray(d.s))   { set('s1', d.s[0],2);   set('s2', d.s[1],2);   set('s3', d.s[2],2); }
+    set('i-n', d.in, 2);
+
+    if (Array.isArray(d.s)) {
+        const ratedPhase = RATED_KVA / 3;
+        for (let k = 0; k < 3; k++) {
+            if (typeof d.s[k] !== 'number') continue;
+            const pct = Math.max(0, Math.min(100, Math.round((d.s[k] / ratedPhase) * 100)));
+            set('load' + (k + 1), pct);
+            const bar = $('bar' + (k + 1));
+            bar.style.width = pct + '%';
+            bar.className = 'h-full rounded-full transition-all duration-500 ' + barColor(pct);
+        }
+    }
+
+    set('main-freq', d.freq, 2);
+    set('main-pft',  d.pft,  2);
+    set('total-kw',  d.kw,   2);
+    set('total-kvar',d.kvar, 2);
+    set('total-kva', d.kva,  2);
+
+    if (typeof d.kva === 'number') {
+        const pct = Math.round((d.kva / RATED_KVA) * 100);
+        $('capacity-pct').innerText = pct + '%';
+        $('capacity-bar').style.width = Math.min(pct, 100) + '%';
+    }
+
+    // Engine / DeepSea
+    set('eng-rpm',  (d.rpm  === undefined || d.rpm  === null) ? undefined : Math.round(d.rpm));
+    set('eng-temp', (d.temp === undefined || d.temp === null) ? undefined : Math.round(d.temp));
+    set('eng-press',   d.oil,  1);
+    set('eng-fuel',    d.fuel, 1);
+    set('eng-runtime', d.runtime, 1);
+    const dseOk = [d.rpm, d.temp, d.oil, d.fuel].some(x => typeof x === 'number');
+    $('dse-dot').className = 'w-2 h-2 rounded-full ' + (dseOk ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-600');
+    const dseSt = $('dse-status');
+    dseSt.innerText = dseOk ? 'DSE TERHUBUNG' : 'DSE: BELUM TERSAMBUNG';
+    dseSt.className = (dseOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400') + ' font-semibold';
+    pill('pill-dse', dseOk ? 'ok' : 'idle', dseOk ? 'DeepSea: terhubung' : 'DeepSea: belum tersambung');
+
+    // status komunikasi Modbus RTU (ESP32 + meter)
+    if (d.status === 'ONLINE' || !d.status) pill('pill-esp', 'ok', 'Modbus RTU: ONLINE');
+    else pill('pill-esp', 'warn', 'Modbus RTU — ' + d.status);
+
+    pushBuf(d);
+    lastUpdate = Date.now();
+    $('last-update').innerText = new Date().toLocaleTimeString('id-ID', { hour12: false });
+}
+
+// ---------- koneksi MQTT ----------
+const client = mqtt.connect(MQTT_CONFIG.url, MQTT_CONFIG.options);
+
+client.on('connect', () => {
+    pill('pill-broker', 'ok', 'Server: terhubung');
+    client.subscribe([MQTT_CONFIG.topic, MQTT_CONFIG.statusTopic]);
+});
+client.on('reconnect', () => pill('pill-broker', 'warn', 'Server: reconnecting...'));
+client.on('offline',   () => pill('pill-broker', 'down', 'Server: terputus'));
+client.on('error', (e) => { console.error('MQTT error:', e); pill('pill-broker', 'down', 'Server: gagal konek'); });
+
+client.on('message', (topic, message) => {
+    const raw = message.toString();
+    if (topic === MQTT_CONFIG.statusTopic) {
+        if (raw.toLowerCase().includes('offline')) pill('pill-esp', 'down', 'Modbus RTU: OFFLINE (LWT)');
+        return;
+    }
+    try { renderData(JSON.parse(raw)); }
+    catch (err) { console.error('Payload bukan JSON valid:', raw, err); }
+});
+
+setInterval(() => {
+    if (client.connected && lastUpdate && (Date.now() - lastUpdate > STALE_MS)) {
+        pill('pill-esp', 'down', 'Modbus RTU: sinyal hilang (data basi)');
+    }
+}, 2000);
+</script>
+</body>
+</html>
