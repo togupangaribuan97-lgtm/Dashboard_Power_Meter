@@ -1,521 +1,1084 @@
 <!DOCTYPE html>
-<html lang="id" class="dark">
+<html lang="id" data-theme="dark">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GA Smart System — Power Monitoring DM6200H</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = { darkMode: 'class' };
-        // Tema default = GELAP (seperti dashboard pertama). Pilihan tersimpan di browser.
-        try { if (localStorage.getItem('ga_theme') === 'light') document.documentElement.classList.remove('dark'); } catch (e) {}
-    </script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-    <style>
-        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
-        .card { transition: box-shadow .2s ease, transform .2s ease; }
-        .card:hover { box-shadow: 0 8px 24px rgba(15,23,42,.12); transform: translateY(-1px); }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GA Smart System — Monitoring 4 Genset</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+:root{--accent:#ef4444;--bg:#0d1214;--panel:#151c1f;--inset:#0f1517;--line:#283338;--text:#edf2f2;--muted:#91a1a6;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
+[data-theme=light]{--bg:#e9eeee;--panel:#fff;--inset:#f3f6f6;--line:#d3dddd;--text:#172124;--muted:#5b6b70;--ok:#07845a;--warn:#a86200;--bad:#cc2929}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}
+button,select{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn,select,input:not([type=checkbox]):not([type=color]){background:var(--inset);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--text);color:var(--bg);font-weight:700}
+header{display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header img{width:42px;height:42px;border-radius:50%}
+header h1{font-size:18px;margin:0}
+header .grow{flex:1;min-width:180px}
+small,.muted{color:var(--muted)}
+main{max-width:1500px;margin:auto;padding:20px 24px 40px}
+#demoBanner{background:var(--warn);color:#1b1400;text-align:center;padding:7px;font-weight:700}
+[data-theme=light] #demoBanner{color:#fff}
+[hidden]{display:none!important}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);margin-right:7px}
+.run{color:var(--ok)}.standby{color:var(--warn)}.fault,.offline{color:var(--bad)}.wait{color:var(--muted)}
+.run .dot{background:var(--ok)}.standby .dot{background:var(--warn)}.fault .dot,.offline .dot{background:var(--bad)}
+.summary{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:16px}
+.summary b{font-size:22px;margin-right:5px}
+.fleet{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px}
+.unit{--c:#999;text-align:left;background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:15px;min-width:0}
+.unit:hover{border-color:var(--muted)}
+.unit[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 9%,var(--panel))}
+.unit .top{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.unit svg{width:54px;color:var(--c);flex:none}
+.unit strong{font-size:17px;display:block;overflow-wrap:anywhere}
+.unit .kw{font-size:29px;font-weight:700;margin:10px 0 6px}
+.unit .kw small{font-size:14px;font-weight:400}
+.unit .foot{display:flex;justify-content:space-between;font-size:13px;margin-top:9px;gap:8px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .5s}
+.title{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.title h2{margin:0;font-size:28px;border-left:5px solid var(--accent);padding-left:12px}
+.title p{margin:4px 0 0 17px}
+.status{font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:14px;grid-auto-flow:dense}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}
+.panel h3{margin:0 0 14px;font-size:16px}
+.stale .live{opacity:.4}
+#w-load{grid-column:span 5}#w-engine{grid-column:span 7}#w-phase{grid-column:span 7}#w-line{grid-column:span 5}#w-chart{grid-column:span 8}#w-alarm{grid-column:span 4}
+.loadrow{display:flex;align-items:center;gap:20px}
+.gauge{position:relative;width:210px;flex:none}
+.gauge svg{width:100%;display:block}
+.gauge circle{fill:none;stroke-width:15;stroke-linecap:round}
+#arc{stroke:var(--accent);transition:stroke-dasharray .5s}
+.gauge div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.gauge b{font-size:40px;line-height:1.1}
+dl{margin:0;flex:1}
+dl div{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+dl div:last-child{border:0}
+dt{color:var(--muted)}dd{margin:0;font-weight:700}
+.engine{display:grid;grid-template-columns:110px 1fr 1fr;gap:12px}
+.tank{grid-row:span 2;position:relative;border:2px solid var(--line);border-radius:12px;overflow:hidden;min-height:190px;background:var(--inset)}
+.tank i{position:absolute;inset:auto 0 0;height:0;background:color-mix(in srgb,var(--accent) 50%,transparent);transition:height .7s}
+.tank div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.tank b{font-size:23px}
+.metric{background:var(--inset);border-radius:9px;padding:14px}
+.metric b{display:block;font-size:25px;margin:5px 0 9px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td:not(:first-child){font-weight:700}
+td:first-child{color:var(--muted)}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.three b{display:block;font-size:23px;margin-top:5px}
+.charthead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.charthead h3{margin:7px 0}
+.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.canvas{height:290px;position:relative}
+#alarms{list-style:none;margin:0;padding:0}
+#alarms li{padding:11px 0;border-bottom:1px solid var(--line)}
+#alarms li:last-child{border:0}
+dialog{margin:0 0 0 auto;height:100dvh;max-height:none;width:min(520px,100vw);max-width:none;border:0;border-left:1px solid var(--line);background:var(--panel);color:var(--text);padding:22px;overflow:auto}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 16px}dialog h3{margin:24px 0 10px}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 12px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+fieldset label{font-size:13px;color:var(--muted);min-width:0}
+fieldset input{display:block;width:100%;margin-top:4px;color:var(--text)}
+fieldset input[type=color]{height:38px;border:0;background:none;padding:0}
+.wide{grid-column:1/-1}
+.opt{display:flex;align-items:center;gap:10px;padding:7px 0}
+.opt span{flex:1}
+.actions{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap}
+@media(max-width:1050px){.fleet{grid-template-columns:1fr 1fr}.grid>.panel{grid-column:1/-1!important}}
+@media(max-width:560px){header,main{padding-left:14px;padding-right:14px}.fleet{gap:8px}.unit{padding:11px}.unit svg{display:none}.unit .kw{font-size:23px}.unit .foot{flex-direction:column;gap:2px}.loadrow{flex-direction:column}dl{width:100%}.engine{grid-template-columns:85px 1fr}.tank{grid-row:span 4}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Sidebar genset di kiri */
+@media(min-width:1051px){
+  main{max-width:none;margin:0;padding:0 24px 40px 0;display:grid;grid-template-columns:290px minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:24px}
+  main>.fleet{grid-column:1;grid-row:1/4;position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:12px;margin:0;padding:20px 14px;background:var(--panel);border-right:1px solid var(--line)}
+  .fleet::before{content:"Unit genset";font-weight:700;color:var(--muted);padding-left:4px}
+  main>.summary{grid-column:2;grid-row:1;margin-top:20px}
+  main>.title{grid-column:2;grid-row:2}
+  main>.grid{grid-column:2;grid-row:3;align-content:start}
+  .unit{flex:none;background:var(--inset);border-width:1px;border-left:4px solid var(--line)}
+  .unit[aria-pressed=true]{border-color:var(--c)}
+  .unit svg{width:42px}
+  .unit .kw{font-size:23px;margin:8px 0 6px}
+}
+@media(min-width:1051px) and (max-width:1400px){
+  .grid>.panel{grid-column:1/-1!important}
+}
+</style>
+
+<style>
+/* =========================================================
+   GA SMART SYSTEM — VISUAL REFINEMENT
+   Hanya mempercantik tampilan, tidak mengubah fungsi dashboard
+   ========================================================= */
+
+:root{
+  --bg:#080d16;
+  --panel:#101825;
+  --inset:#0b1220;
+  --line:#223047;
+  --text:#edf3fb;
+  --muted:#8998ae;
+  --ok:#34d399;
+  --warn:#fbbf24;
+  --bad:#fb7185;
+}
+
+[data-theme=light]{
+  --bg:#edf2f7;
+  --panel:#ffffff;
+  --inset:#f5f7fb;
+  --line:#dce4ee;
+  --text:#182235;
+  --muted:#64748b;
+  --ok:#059669;
+  --warn:#a86200;
+  --bad:#dc2626;
+}
+
+html{color-scheme:dark}
+html[data-theme=light]{color-scheme:light}
+
+body{
+  background:
+    radial-gradient(circle at 88% -10%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 30%),
+    radial-gradient(circle at 0% 55%,rgba(14,165,233,.045),transparent 28%),
+    var(--bg);
+  color:var(--text);
+  letter-spacing:-.005em;
+}
+
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  opacity:.35;
+  background-image:
+    linear-gradient(rgba(100,116,139,.035) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(100,116,139,.035) 1px,transparent 1px);
+  background-size:32px 32px;
+}
+
+button,input,select{transition:border-color .18s,background .18s,color .18s,box-shadow .18s}
+input[type=checkbox]{accent-color:var(--accent)}
+
+.btn,
+select,
+input:not([type=checkbox]):not([type=color]){
+  border-radius:9px;
+  border-color:var(--line);
+  background:var(--inset);
+}
+
+.btn:hover{
+  border-color:color-mix(in srgb,var(--accent) 60%,var(--line));
+  color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 6%,var(--inset));
+}
+
+.btn.primary{
+  color:#fff;
+  border:0;
+  background:linear-gradient(135deg,var(--accent),#f97316);
+  box-shadow:0 8px 22px color-mix(in srgb,var(--accent) 20%,transparent);
+}
+
+/* Header */
+header{
+  position:sticky;
+  top:0;
+  z-index:100;
+  min-height:70px;
+  padding:11px 24px;
+  background:color-mix(in srgb,var(--panel) 88%,transparent);
+  border-bottom:1px solid var(--line);
+  backdrop-filter:blur(18px);
+  box-shadow:0 8px 28px rgba(0,0,0,.08);
+}
+
+header img{
+  width:42px;
+  height:42px;
+  border-radius:12px;
+  object-fit:cover;
+  border:1px solid var(--line);
+}
+
+header h1{
+  font-size:17px;
+  letter-spacing:-.025em;
+}
+
+header .grow small{
+  display:block;
+  margin-top:3px;
+  font-size:9px;
+  font-weight:700;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+}
+
+#broker{
+  display:flex;
+  align-items:center;
+  padding:7px 11px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:var(--inset);
+  font-size:11px;
+  font-weight:700;
+}
+
+#clock{font-size:11px}
+
+#demoBanner{
+  position:relative;
+  z-index:110;
+  padding:8px 12px;
+  font-size:11px;
+  letter-spacing:.035em;
+  background:linear-gradient(90deg,#b45309,#f59e0b,#b45309);
+}
+
+/* Area utama */
+main{
+  max-width:1600px;
+  padding:22px 24px 42px;
+}
+
+/* Ringkasan menjadi kartu KPI */
+.summary{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:0;
+  margin:0 0 18px;
+  padding:0;
+  overflow:hidden;
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:15px;
+  box-shadow:0 12px 32px rgba(0,0,0,.09);
+}
+
+.summary>div{
+  min-width:0;
+  padding:15px 19px;
+  display:flex;
+  align-items:baseline;
+  gap:7px;
+}
+
+.summary>div+div{border-left:1px solid var(--line)}
+
+.summary b{
+  margin:0;
+  font-size:23px;
+  letter-spacing:-.045em;
+}
+
+.summary span{font-size:11px}
+
+/* Daftar genset */
+.fleet{gap:10px;margin-bottom:18px}
+
+.unit{
+  position:relative;
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:var(--panel);
+  box-shadow:0 8px 24px rgba(0,0,0,.055);
+}
+
+.unit::before{
+  content:"";
+  position:absolute;
+  inset:0 auto 0 0;
+  width:3px;
+  background:var(--c);
+  opacity:0;
+  transition:opacity .2s;
+}
+
+.unit:hover{
+  border-color:color-mix(in srgb,var(--c) 48%,var(--line));
+  background:color-mix(in srgb,var(--c) 4%,var(--panel));
+}
+
+.unit[aria-pressed=true]{
+  border-color:color-mix(in srgb,var(--c) 52%,var(--line));
+  background:
+    linear-gradient(135deg,color-mix(in srgb,var(--c) 11%,transparent),transparent 68%),
+    var(--panel);
+  box-shadow:0 12px 30px rgba(0,0,0,.11);
+}
+
+.unit[aria-pressed=true]::before{opacity:1}
+
+.unit .top svg{
+  width:43px;
+  opacity:.78;
+}
+
+.unit strong{
+  font-size:14px;
+  letter-spacing:-.015em;
+}
+
+.unit .top small{
+  display:block;
+  margin-top:4px;
+  font-size:10px;
+}
+
+.unit .kw{
+  margin:13px 0 9px;
+  font-size:27px;
+  font-weight:800;
+  letter-spacing:-.045em;
+}
+
+.unit .kw small{
+  font-size:12px;
+  font-weight:500;
+}
+
+.unit .foot{
+  align-items:center;
+  margin-top:10px;
+  font-size:10px;
+}
+
+.unit .foot>span:last-child{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+.bar{
+  height:5px;
+  border-radius:99px;
+  background:var(--line);
+}
+
+.bar i{border-radius:inherit}
+
+/* Judul genset yang dipilih */
+.title{
+  align-items:center;
+  margin:0 0 18px;
+  padding:18px 20px;
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:
+    linear-gradient(110deg,color-mix(in srgb,var(--accent) 9%,transparent),transparent 48%),
+    var(--panel);
+  box-shadow:0 12px 32px rgba(0,0,0,.075);
+}
+
+.title h2{
+  padding-left:12px;
+  border-left-width:4px;
+  font-size:26px;
+  letter-spacing:-.04em;
+}
+
+.title p{
+  margin-top:6px;
+  font-size:11px;
+}
+
+.title>div:last-child{text-align:right}
+.title>div:last-child small{display:block;margin-top:6px;font-size:10px}
+.status{font-size:12px;font-weight:800}
+
+/* Panel monitoring */
+.grid{gap:16px}
+
+.panel{
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:var(--panel);
+  box-shadow:0 12px 32px rgba(0,0,0,.07);
+}
+
+.panel h3{
+  margin:0 0 16px;
+  padding-bottom:12px;
+  border-bottom:1px solid var(--line);
+  font-size:14px;
+  letter-spacing:-.01em;
+}
+
+.stale .live{
+  opacity:.35;
+  filter:saturate(.4);
+}
+
+/* Gauge dan detail daya */
+.gauge{width:190px}
+
+.gauge svg{
+  filter:drop-shadow(0 8px 16px rgba(0,0,0,.13));
+}
+
+.gauge circle{stroke-width:13}
+
+.gauge b{
+  font-size:37px;
+  letter-spacing:-.05em;
+}
+
+.gauge small{margin-top:5px;font-size:10px}
+
+dl div{
+  align-items:center;
+  padding:9px 0;
+}
+
+dt{font-size:11px}
+
+dd{
+  font-size:13px;
+  font-weight:750;
+  white-space:nowrap;
+}
+
+/* Kartu parameter mesin */
+.metric{
+  border:1px solid color-mix(in srgb,var(--line) 78%,transparent);
+  border-radius:11px;
+  background:var(--inset);
+}
+
+.metric>small{font-size:10px}
+
+.metric b{
+  margin:7px 0 11px;
+  font-size:22px;
+  letter-spacing:-.035em;
+}
+
+.tank{
+  border:1px solid var(--line);
+  border-radius:13px;
+  background:var(--inset);
+}
+
+.tank::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:linear-gradient(120deg,rgba(255,255,255,.045),transparent 45%);
+}
+
+.tank div{z-index:1}
+.tank b{margin-top:5px}
+
+/* Tabel pengukuran */
+th{
+  padding:10px 9px;
+  color:var(--muted);
+  background:var(--inset);
+  font-size:10px;
+  font-weight:650;
+}
+
+th:first-child{border-radius:8px 0 0 8px}
+th:last-child{border-radius:0 8px 8px 0}
+
+td{
+  padding:12px 9px;
+  font-size:12px;
+}
+
+td:first-child{font-size:11px}
+tbody tr:last-child td{border-bottom:0}
+
+.three{gap:9px}
+.three b{font-size:19px}
+
+/* Grafik dan alarm */
+.controls label{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  color:var(--muted);
+  font-size:11px;
+}
+
+.controls select{font-size:11px}
+
+.canvas{height:285px}
+
+#alarms li{
+  margin-bottom:8px;
+  padding:11px 12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--inset);
+  font-size:11px;
+  line-height:1.5;
+}
+
+#alarms li:last-child{margin-bottom:0}
+#alarms li.fault{border-color:color-mix(in srgb,var(--bad) 28%,var(--line))}
+
+/* Panel kustomisasi */
+dialog{
+  background:var(--panel);
+  box-shadow:-20px 0 65px rgba(0,0,0,.28);
+}
+
+dialog::backdrop{
+  background:rgba(0,0,0,.64);
+  backdrop-filter:blur(4px);
+}
+
+dialog h2{font-size:22px;letter-spacing:-.03em}
+
+fieldset{
+  border-color:var(--line);
+  border-radius:12px;
+  background:var(--inset);
+}
+
+fieldset legend{
+  padding:0 5px;
+  font-size:12px;
+  font-weight:750;
+}
+
+.opt{font-size:12px}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#475569;border-radius:99px}
+
+/* Sidebar desktop */
+@media(min-width:1051px){
+  main{
+    column-gap:22px;
+    row-gap:18px;
+    padding-right:24px;
+  }
+
+  main>.fleet{
+    top:70px;
+    height:calc(100vh - 70px);
+    gap:10px;
+    margin:0;
+    padding:22px 13px;
+    background:color-mix(in srgb,var(--panel) 94%,transparent);
+    border-right:1px solid var(--line);
+    backdrop-filter:blur(18px);
+    scrollbar-width:thin;
+  }
+
+  .fleet::before{
+    padding:0 5px 8px;
+    font-size:10px;
+    font-weight:800;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+  }
+
+  main>.summary{margin:20px 0 0}
+  main>.title{margin:0}
+
+  .unit{
+    flex:none;
+    padding:14px;
+    border:1px solid var(--line);
+    background:var(--panel);
+  }
+
+  .unit .kw{
+    margin:12px 0 8px;
+    font-size:24px;
+  }
+
+  .unit .top svg{width:39px}
+}
+
+/* Laptop dan tablet */
+@media(max-width:1050px){
+  .fleet{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+@media(max-width:760px){
+  #clock{display:none}
+
+  .summary>div{
+    padding:13px 15px;
+    display:block;
+  }
+
+  .summary b{
+    display:block;
+    margin-bottom:3px;
+    font-size:21px;
+  }
+
+  .summary span{font-size:10px}
+
+  .title>div:last-child{text-align:left}
+}
+
+/* HP */
+@media(max-width:560px){
+  header{
+    min-height:64px;
+    padding:10px 13px;
+    gap:9px;
+  }
+
+  header img{width:38px;height:38px}
+  header h1{font-size:15px}
+  header .grow{min-width:130px}
+  header .grow small{font-size:8px;letter-spacing:.08em}
+  #broker{display:none}
+
+  header .btn{
+    padding:7px 9px;
+    font-size:10px;
+  }
+
+  main{padding:15px 12px 32px}
+
+  .summary{border-radius:13px}
+
+  .summary>div{padding:12px 9px}
+  .summary b{font-size:19px}
+  .summary span{font-size:9px}
+
+  .fleet{gap:9px}
+
+  .unit{padding:12px;border-radius:12px}
+  .unit .kw{font-size:21px}
+  .unit .foot{align-items:flex-start}
+
+  .title{
+    padding:16px;
+    border-radius:14px;
+  }
+
+  .title h2{font-size:22px}
+
+  .panel{padding:16px;border-radius:14px}
+  .gauge{width:185px}
+
+  .metric b{font-size:20px}
+
+  .three{gap:6px}
+  .three .metric{padding:10px}
+  .three b{font-size:16px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important}
+}
+</style>
 </head>
-<body class="bg-[#f4f5f7] dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen">
-<div class="flex">
+<body>
+<div id="demoBanner" hidden>MODE DEMO: semua angka adalah simulasi</div>
+<header>
+  <img src="logo-ga.png" alt="" onerror="this.remove()">
+  <div class="grow"><h1>GA Smart System</h1><small>Monitoring Genset</small></div>
+  <div id="broker" class="wait"><span class="dot"></span><span>Menghubungkan</span></div>
+  <div id="clock" class="muted"></div>
+  <button class="btn" id="themeBtn">Ganti tema</button>
+  <button class="btn" id="openSettings">Kustomisasi</button>
+</header>
 
-    <!-- ================= SIDEBAR ================= -->
-    <aside class="hidden lg:flex flex-col w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 min-h-screen sticky top-0">
-        <div class="flex flex-col items-center gap-2 py-8 border-b border-slate-100 dark:border-slate-800">
-            <img id="logo-ga" src="logo-ga.png" alt="GA-SS" class="w-20 h-20 rounded-full shadow"
-                 onerror="this.style.display='none';const f=document.getElementById('logo-fb');f.classList.remove('hidden');f.classList.add('flex');">
-            <div id="logo-fb" class="hidden w-20 h-20 rounded-full bg-red-600 text-white items-center justify-center font-black text-xl shadow">GA</div>
-            <div class="text-red-600 dark:text-red-500 font-extrabold text-lg leading-tight text-center">GA Smart System</div>
-            <div class="text-xs text-slate-400">Power Monitoring · Mess KM 98</div>
+<main>
+  <div class="summary">
+    <div><b id="sumRun">0/4</b><span class="muted">beroperasi</span></div>
+    <div><b id="sumKw">–</b><span class="muted">kW total</span></div>
+    <div><b id="sumAlarm">0</b><span class="muted">alarm aktif</span></div>
+  </div>
+  <section class="fleet" id="fleet" aria-label="Pilih genset"></section>
+
+  <div class="title">
+    <div><h2 id="name"></h2><p class="muted" id="loc"></p></div>
+    <div><div class="status" id="status"></div><small>Data terakhir: <span id="last">–</span></small></div>
+  </div>
+
+  <div class="grid" id="detail">
+    <section class="panel" id="w-load"><h3>Beban genset</h3>
+      <div class="loadrow live">
+        <div class="gauge">
+          <svg viewBox="0 0 200 200" aria-hidden="true"><g transform="rotate(135 100 100)">
+            <circle cx="100" cy="100" r="80" stroke="var(--line)" stroke-dasharray="377 503"/>
+            <circle id="arc" cx="100" cy="100" r="80" stroke-dasharray="0 503"/></g></svg>
+          <div><b id="loadPct">–</b><small id="rated"></small></div>
         </div>
-        <nav class="flex-1 px-4 py-6 space-y-1 text-sm font-medium">
-            <a href="#" class="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400">
-                <span>&#9632;</span> Dashboard
-            </a>
-            <a href="#chart-card" class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800">
-                <span>&#128200;</span> Grafik Beban
-            </a>
-            <a href="#dse-card" class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800">
-                <span>&#9881;</span> Engine (DeepSea)
-            </a>
-        </nav>
-        <div class="px-6 py-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
-            Schneider DM6200H &middot; via MQTT<br>Version 1.1
-        </div>
-    </aside>
+        <dl>
+          <div><dt>Daya aktif</dt><dd id="kw"></dd></div>
+          <div><dt>Daya semu</dt><dd id="kva"></dd></div>
+          <div><dt>Daya reaktif</dt><dd id="kvar"></dd></div>
+          <div><dt>Frekuensi</dt><dd id="freq"></dd></div>
+          <div><dt>Power factor</dt><dd id="pft"></dd></div>
+        </dl>
+      </div>
+    </section>
 
-    <!-- ================= KONTEN ================= -->
-    <div class="flex-1 min-w-0">
+    <section class="panel" id="w-engine"><h3>Mesin (DeepSea)</h3>
+      <div class="engine live">
+        <div class="tank"><i id="fuelFill"></i><div><small>Solar</small><b id="fuel"></b></div></div>
+        <div class="metric"><small>Putaran mesin</small><b id="rpm"></b><div class="bar"><i id="rpmBar"></i></div></div>
+        <div class="metric"><small>Suhu coolant</small><b id="temp"></b><div class="bar"><i id="tempBar"></i></div></div>
+        <div class="metric"><small>Tekanan oli</small><b id="oil"></b><div class="bar"><i id="oilBar"></i></div></div>
+        <div class="metric"><small>Jam operasi</small><b id="runtime"></b></div>
+      </div>
+    </section>
 
-        <!-- Topbar -->
-        <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40 px-4 lg:px-8 py-3 flex justify-between items-center gap-3">
-            <div class="flex items-center gap-3">
-                <img src="logo-ga.png" class="w-9 h-9 rounded-full lg:hidden" onerror="this.style.display='none'">
-                <h1 class="text-lg lg:text-xl font-extrabold text-red-600 dark:text-red-500 tracking-tight">Dashboard Monitoring Power</h1>
-            </div>
-            <div class="flex items-center gap-3">
-                <button id="theme-btn" title="Ganti tema terang/gelap"
-                        class="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex items-center justify-center text-lg hover:bg-slate-50 dark:hover:bg-slate-700">
-                    <span id="theme-icon">&#9788;</span>
-                </button>
-                <div class="hidden sm:block text-right leading-tight bg-red-600 text-white rounded-xl px-4 py-1.5 shadow">
-                    <div id="date-day" class="text-[11px] font-semibold opacity-90">--</div>
-                    <div id="date-full" class="text-sm font-bold">--</div>
-                </div>
-            </div>
-        </header>
+    <section class="panel" id="w-phase"><h3>Pengukuran per fasa</h3>
+      <div class="scroll live"><table><thead><tr><th>Parameter</th><th>R (L1)</th><th>S (L2)</th><th>T (L3)</th></tr></thead><tbody id="phases"></tbody></table></div>
+    </section>
 
-        <main class="p-4 lg:p-8 space-y-6 max-w-[1400px]">
+    <section class="panel" id="w-line"><h3>Tegangan antar fasa</h3>
+      <div class="live"><div class="three">
+        <div class="metric"><small>R-S</small><b id="vll0"></b></div>
+        <div class="metric"><small>S-T</small><b id="vll1"></b></div>
+        <div class="metric"><small>T-R</small><b id="vll2"></b></div>
+      </div><dl><div><dt>Arus netral</dt><dd id="neutral"></dd></div><div><dt>Status meter</dt><dd id="meter"></dd></div></dl></div>
+    </section>
 
-            <!-- Greeting -->
-            <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-6">
-                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <div class="text-slate-400 text-sm" id="greet-time">Selamat datang,</div>
-                        <div class="text-2xl font-extrabold text-slate-800 dark:text-slate-100">Power Monitoring DM6200H &#128640;</div>
-                        <div class="text-sm text-slate-400 mt-1">Data realtime via MQTT &middot; update terakhir: <span id="last-update" class="font-semibold text-slate-600 dark:text-slate-300">--:--:--</span></div>
-                    </div>
-                    <div class="flex gap-3">
-                        <div class="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-center">
-                            <div class="text-[11px] text-slate-400">Frekuensi</div>
-                            <div class="font-mono font-bold text-lg text-slate-800 dark:text-slate-100"><span id="main-freq">--.--</span> <span class="text-xs text-slate-400">Hz</span></div>
-                        </div>
-                        <div class="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2 text-center">
-                            <div class="text-[11px] text-slate-400">PF Total</div>
-                            <div class="font-mono font-bold text-lg text-slate-800 dark:text-slate-100" id="main-pft">-.--</div>
-                        </div>
-                    </div>
-                </div>
-                <!-- Status pills -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
-                    <div id="pill-broker" class="flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60">
-                        <span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Server: menghubungkan...</span>
-                    </div>
-                    <div id="pill-esp" class="flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60">
-                        <span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Modbus RTU: menunggu data</span>
-                    </div>
-                    <div id="pill-dse" class="flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60">
-                        <span class="w-2 h-2 rounded-full bg-slate-400"></span><span>DeepSea: belum tersambung</span>
-                    </div>
-                </div>
-            </div>
+    <section class="panel" id="w-chart">
+      <div class="charthead"><h3>Tren</h3><div class="controls">
+        <label><input type="checkbox" id="compare"> Bandingkan semua</label>
+        <select id="metric" aria-label="Parameter grafik"></select>
+      </div></div>
+      <div class="canvas"><canvas id="chart"></canvas></div>
+    </section>
 
-            <!-- Kartu per fasa -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                    <div class="flex justify-between items-center mb-3">
-                        <span class="text-xs font-bold uppercase tracking-wider text-red-600 bg-red-50 border border-red-100 dark:text-red-400 dark:bg-red-500/10 dark:border-red-500/30 px-2.5 py-1 rounded-lg">Phase R (L1)</span>
-                        <span class="text-xs text-slate-400">Load <span id="load1" class="font-bold text-slate-600 dark:text-slate-300">--</span>%</span>
-                    </div>
-                    <div class="space-y-2">
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Voltage (L-N)</span><span class="font-mono text-2xl font-extrabold" id="v1w"><span id="v1">---.-</span> <span class="text-sm text-slate-400">V</span></span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Current</span><span class="font-mono text-2xl font-extrabold text-amber-500"><span id="i1">---.-</span> <span class="text-sm text-slate-400">A</span></span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Power Factor</span><span class="font-mono font-bold" id="pf1">-.--</span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Active Power</span><span class="font-mono font-bold text-emerald-600 dark:text-emerald-400"><span id="p1">-.--</span> kW</span></div>
-                    </div>
-                    <div class="mt-4 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bar1" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
-                </div>
-                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                    <div class="flex justify-between items-center mb-3">
-                        <span class="text-xs font-bold uppercase tracking-wider text-amber-600 bg-amber-50 border border-amber-100 dark:text-amber-400 dark:bg-amber-500/10 dark:border-amber-500/30 px-2.5 py-1 rounded-lg">Phase S (L2)</span>
-                        <span class="text-xs text-slate-400">Load <span id="load2" class="font-bold text-slate-600 dark:text-slate-300">--</span>%</span>
-                    </div>
-                    <div class="space-y-2">
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Voltage (L-N)</span><span class="font-mono text-2xl font-extrabold" id="v2w"><span id="v2">---.-</span> <span class="text-sm text-slate-400">V</span></span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Current</span><span class="font-mono text-2xl font-extrabold text-amber-500"><span id="i2">---.-</span> <span class="text-sm text-slate-400">A</span></span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Power Factor</span><span class="font-mono font-bold" id="pf2">-.--</span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Active Power</span><span class="font-mono font-bold text-emerald-600 dark:text-emerald-400"><span id="p2">-.--</span> kW</span></div>
-                    </div>
-                    <div class="mt-4 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bar2" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
-                </div>
-                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                    <div class="flex justify-between items-center mb-3">
-                        <span class="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-50 border border-blue-100 dark:text-blue-400 dark:bg-blue-500/10 dark:border-blue-500/30 px-2.5 py-1 rounded-lg">Phase T (L3)</span>
-                        <span class="text-xs text-slate-400">Load <span id="load3" class="font-bold text-slate-600 dark:text-slate-300">--</span>%</span>
-                    </div>
-                    <div class="space-y-2">
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Voltage (L-N)</span><span class="font-mono text-2xl font-extrabold" id="v3w"><span id="v3">---.-</span> <span class="text-sm text-slate-400">V</span></span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Current</span><span class="font-mono text-2xl font-extrabold text-amber-500"><span id="i3">---.-</span> <span class="text-sm text-slate-400">A</span></span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Power Factor</span><span class="font-mono font-bold" id="pf3">-.--</span></div>
-                        <div class="flex justify-between items-baseline"><span class="text-slate-400 text-sm">Active Power</span><span class="font-mono font-bold text-emerald-600 dark:text-emerald-400"><span id="p3">-.--</span> kW</span></div>
-                    </div>
-                    <div class="mt-4 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden"><div id="bar3" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div>
-                </div>
-            </div>
+    <section class="panel" id="w-alarm"><h3>Alarm aktif</h3><ul id="alarms"></ul></section>
+  </div>
+</main>
 
-            <!-- Total + VLL + Lain-lain -->
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5 space-y-4">
-                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2">Total Power <span class="normal-case text-slate-300 dark:text-slate-500">(estimasi V&times;I&times;PF)</span></h3>
-                    <div class="grid grid-cols-3 gap-3">
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-3">
-                            <div class="text-[11px] text-slate-400">Active</div>
-                            <div class="font-mono text-lg font-extrabold text-emerald-600 dark:text-emerald-400"><span id="total-kw">--.-</span><span class="text-[10px] text-slate-400"> kW</span></div>
-                        </div>
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-3">
-                            <div class="text-[11px] text-slate-400">Reactive</div>
-                            <div class="font-mono text-lg font-extrabold text-fuchsia-600 dark:text-fuchsia-400"><span id="total-kvar">--.-</span><span class="text-[10px] text-slate-400"> kVAR</span></div>
-                        </div>
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-3">
-                            <div class="text-[11px] text-slate-400">Apparent</div>
-                            <div class="font-mono text-lg font-extrabold text-cyan-600 dark:text-cyan-400"><span id="total-kva">--.-</span><span class="text-[10px] text-slate-400"> kVA</span></div>
-                        </div>
-                    </div>
-                    <div>
-                        <div class="flex justify-between text-xs text-slate-400 mb-1">
-                            <span>Capacity Utilization (Max <span id="rated-kva">---</span> kVA)</span>
-                            <span id="capacity-pct" class="font-mono font-bold text-slate-600 dark:text-slate-300">--%</span>
-                        </div>
-                        <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2.5">
-                            <div id="capacity-bar" class="bg-gradient-to-r from-red-500 to-orange-400 h-2.5 rounded-full transition-all duration-500" style="width:0%"></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2 mb-4">Voltage Line-to-Line</h3>
-                    <div class="grid grid-cols-3 gap-3">
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                            <div class="text-[11px] text-slate-400 mb-1">R-S</div>
-                            <div class="font-mono text-xl font-extrabold"><span id="vll1">---</span> <span class="text-[10px] text-slate-400">V</span></div>
-                        </div>
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                            <div class="text-[11px] text-slate-400 mb-1">S-T</div>
-                            <div class="font-mono text-xl font-extrabold"><span id="vll2">---</span> <span class="text-[10px] text-slate-400">V</span></div>
-                        </div>
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                            <div class="text-[11px] text-slate-400 mb-1">T-R</div>
-                            <div class="font-mono text-xl font-extrabold"><span id="vll3">---</span> <span class="text-[10px] text-slate-400">V</span></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2 mb-4">Lain-lain</h3>
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                            <div class="text-[11px] text-slate-400 mb-1">Arus Netral</div>
-                            <div class="font-mono text-xl font-extrabold text-orange-500"><span id="i-n">--.-</span> <span class="text-[10px] text-slate-400">A</span></div>
-                        </div>
-                        <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                            <div class="text-[11px] text-slate-400 mb-1">Apparent / fasa (kVA)</div>
-                            <div class="font-mono text-sm font-bold text-cyan-700 dark:text-cyan-300 leading-7">
-                                <span id="s1">-.--</span> | <span id="s2">-.--</span> | <span id="s3">-.--</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Engine DeepSea -->
-            <div id="dse-card" class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                <div class="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2 mb-4">
-                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Engine Mechanical Parameters <span class="normal-case text-slate-300 dark:text-slate-500">(DeepSea)</span></h3>
-                    <span class="flex items-center gap-2 text-xs">
-                        <span id="dse-dot" class="w-2 h-2 rounded-full bg-slate-300 dark:bg-slate-600"></span>
-                        <span id="dse-status" class="text-slate-400 font-semibold">DSE: BELUM TERSAMBUNG</span>
-                    </span>
-                </div>
-                <div class="grid grid-cols-2 sm:grid-cols-5 gap-4">
-                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                        <div class="text-[11px] text-slate-400 mb-1">Engine Speed</div>
-                        <div class="font-mono text-xl font-extrabold"><span id="eng-rpm">----</span> <span class="text-[10px] text-slate-400">RPM</span></div>
-                    </div>
-                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                        <div class="text-[11px] text-slate-400 mb-1">Coolant Temp</div>
-                        <div class="font-mono text-xl font-extrabold text-orange-500"><span id="eng-temp">--</span> <span class="text-[10px] text-slate-400">&deg;C</span></div>
-                    </div>
-                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                        <div class="text-[11px] text-slate-400 mb-1">Oil Pressure</div>
-                        <div class="font-mono text-xl font-extrabold text-indigo-500 dark:text-indigo-400"><span id="eng-press">-.-</span> <span class="text-[10px] text-slate-400">Bar</span></div>
-                    </div>
-                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                        <div class="text-[11px] text-slate-400 mb-1">Fuel Level</div>
-                        <div class="font-mono text-xl font-extrabold text-sky-500 dark:text-sky-400"><span id="eng-fuel">--.-</span> <span class="text-[10px] text-slate-400">%</span></div>
-                    </div>
-                    <div class="bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 p-4 text-center">
-                        <div class="text-[11px] text-slate-400 mb-1">Runtime</div>
-                        <div class="font-mono text-xl font-extrabold"><span id="eng-runtime">----.-</span> <span class="text-[10px] text-slate-400">Hrs</span></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Grafik interaktif -->
-            <div id="chart-card" class="card bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 p-5">
-                <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
-                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-widest">Grafik Realtime</h3>
-                    <div class="flex items-center gap-2">
-                        <select id="chart-metric" class="text-sm border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-red-500">
-                            <option value="kw">Daya Aktif Total (kW)</option>
-                            <option value="kva">Daya Semu Total (kVA)</option>
-                            <option value="kvar">Daya Reaktif Total (kVAR)</option>
-                            <option value="vavg">Tegangan L-N Rata-rata (V)</option>
-                            <option value="iavg">Arus Rata-rata (A)</option>
-                            <option value="pft">Power Factor Total</option>
-                            <option value="freq">Frekuensi (Hz)</option>
-                        </select>
-                        <button id="chart-clear" class="text-xs font-semibold text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 dark:text-red-400 dark:border-red-500/30 dark:bg-red-500/10 dark:hover:bg-red-500/20 rounded-lg px-3 py-2">Reset</button>
-                    </div>
-                </div>
-                <div class="h-64"><canvas id="trendChart"></canvas></div>
-            </div>
-
-            <div class="text-center text-[11px] text-slate-400 pb-6">GA Smart System &mdash; Monitoring Energi &middot; Schneider DM6200H &middot; MQTT Realtime</div>
-        </main>
-    </div>
-</div>
+<dialog id="settings">
+  <form id="form">
+    <h2>Kustomisasi</h2>
+    <div id="unitFields"></div>
+    <h3>Panel yang ditampilkan</h3><div id="widgetFields"></div>
+    <h3>Tampilan</h3>
+    <label class="opt"><span>Ganti genset otomatis</span><select id="rotate"><option value="0">Mati</option><option value="10">10 detik</option><option value="30">30 detik</option><option value="60">60 detik</option></select></label>
+    <label class="opt"><span>Mode demo (data simulasi)</span><input type="checkbox" id="demo"></label>
+    <div class="actions"><button class="btn primary">Simpan</button><button class="btn" type="button" id="cancel">Batal</button><button class="btn" type="button" id="reset">Kembalikan awal</button></div>
+  </form>
+</dialog>
 
 <script>
-// ======================================================================
-//  KONFIGURASI — samakan dengan sketch DM6200H_Monitor_MQTT.ino
-//  URL otomatis: file lokal pakai ws:// (8083), hosting HTTPS pakai wss:// (8084)
-// ======================================================================
-const MQTT_CONFIG = {
-    url: (location.protocol === 'https:')
-        ? 'wss://broker.avisha.id:8084/mqtt'
-        : 'ws://broker.avisha.id:8083/mqtt',
-    options: {
-        clientId: 'dashboard-ga-' + Math.random().toString(16).slice(2, 8),
-        reconnectPeriod: 3000,
-        connectTimeout: 8000,
-        username: 'Monitoring_Genset_Mess',
-        password: 'GASmart',
-    },
-    topic: 'Monitoring_Genset_Mess/dm6200h/telemetry',
-    statusTopic: 'Monitoring_Genset_Mess/dm6200h/status',
+// ===================== KONFIGURASI =====================
+const MQTT_URL = location.protocol === 'https:' ? 'wss://broker.avisha.id:8084/mqtt' : 'ws://broker.avisha.id:8083/mqtt';
+const MQTT_OPT = {
+  clientId: 'dashboard-ga-' + Math.random().toString(16).slice(2, 10),
+  username: 'Monitoring_Genset_Mess', password: 'GASmart',
+  reconnectPeriod: 3000, connectTimeout: 8000
 };
-const STALE_MS  = 15000;
-const RATED_KVA = 500;      // kapasitas maksimum (ubah sesuai panel)
-const V_MIN = 200, V_MAX = 240;   // ambang warna tegangan L-N
+const BASE = 'Monitoring_Genset_Mess/';
+// history: URL Apps Script masing-masing genset, kosongkan jika tidak ada
+const DEFAULT_UNITS = [
+  {name:'Genset 1', loc:'Mess KM 98', kva:500, color:'#ef4444', topic:BASE+'dm6200h/telemetry',
+   history:'https://script.google.com/macros/s/AKfycbwXknnfdcr6kRHqkF91XWxeErYe4bwMyHPWjd5CmdBNhUMSq83GWjvkn2iEVTI5lx8FyA/exec'},
+  {name:'Genset 2', loc:'Lokasi 2', kva:500, color:'#22a6b3', topic:BASE+'genset2/telemetry', history:''},
+  {name:'Genset 3', loc:'Lokasi 3', kva:500, color:'#e58e26', topic:BASE+'genset3/telemetry', history:''},
+  {name:'Genset 4', loc:'Lokasi 4', kva:500, color:'#6a89cc', topic:BASE+'genset4/telemetry', history:''}
+];
+// Sesuaikan dengan manual genset dan setelan DeepSea
+const LIMIT = {vMin:200, vMax:240, fMin:48.5, fMax:51.5, tempMax:95, oilMin:1.5, fuelMin:20, loadMax:90};
+const STALE_MS = 15000, MAX_POINTS = 60;
+// =======================================================
 
-// ---- Histori dari Google Sheets (opsional) ----
-// Isi dengan URL Web App Apps Script yang sama dengan di sketch ESP32.
-// Kosongkan ('') untuk menonaktifkan pemuatan histori.
-const HISTORY_URL = 'https://script.google.com/macros/s/AKfycbwXknnfdcr6kRHqkF91XWxeErYe4bwMyHPWjd5CmdBNhUMSq83GWjvkn2iEVTI5lx8FyA/exec';
-const HISTORY_POINTS = 60;   // jumlah titik histori dimuat saat halaman dibuka
-// ======================================================================
+const WIDGETS = {load:'Beban genset', engine:'Mesin', phase:'Per fasa', line:'Antar fasa', chart:'Grafik tren', alarm:'Alarm'};
+const KEY = 'ga_genset_v2';
+const $ = id => document.getElementById(id);
+const copy = x => JSON.parse(JSON.stringify(x));
+const num = x => typeof x === 'number' && isFinite(x) ? x : null;
+const at = (a, i) => Array.isArray(a) ? num(a[i]) : null;
+const avg = a => { const n = Array.isArray(a) ? a.filter(x => num(x) !== null) : []; return n.length ? n.reduce((x, y) => x + y, 0) / n.length : null; };
+const fmt = (x, d = 1, u = '') => num(x) === null ? '–' : x.toLocaleString('id-ID', {minimumFractionDigits:d, maximumFractionDigits:d}) + (u ? ' ' + u : '');
+const clamp = x => Math.max(0, Math.min(100, x || 0));
+const time = ms => new Date(ms).toLocaleTimeString('id-ID', {hour12:false});
 
-const $ = (id) => document.getElementById(id);
-const set = (id, val, digits) => {
-    if (val === undefined || val === null || isNaN(val)) return;
-    const el = $(id);
-    if (el) el.innerText = (digits === undefined) ? val : Number(val).toFixed(digits);
-};
-let lastUpdate = 0;
-$('rated-kva').innerText = RATED_KVA;
+const defaults = () => ({units:copy(DEFAULT_UNITS), widgets:Object.keys(WIDGETS).map(id => ({id, on:true})), theme:'dark', rotate:0, demo:false, selected:0});
+let cfg = defaults();
+try {
+  const s = JSON.parse(localStorage.getItem(KEY));
+  if (s && Array.isArray(s.units) && s.units.length === 4) cfg = Object.assign(cfg, s);
+} catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} };
+const blank = () => ({data:{}, lastAt:0, offline:false, hist:[]});
+let state = cfg.units.map(blank), fleetHist = [], client = null, rotateTimer = null;
+const hash = /^#g([1-4])$/.exec(location.hash);
+if (hash) cfg.selected = hash[1] - 1;
 
-// ---------- tema terang/gelap ----------
-function isDark() { return document.documentElement.classList.contains('dark'); }
-function applyChartTheme() {
-    const grid = isDark() ? 'rgba(51,65,85,.35)' : '#eef0f3';
-    trendChart.options.scales.y.grid.color = grid;
-    trendChart.options.scales.x.grid.color = grid;
-    trendChart.update();
-}
-function setThemeIcon() { $('theme-icon').innerHTML = isDark() ? '&#9788;' : '&#9789;'; } // matahari / bulan
-$('theme-btn').addEventListener('click', () => {
-    document.documentElement.classList.toggle('dark');
-    try { localStorage.setItem('ga_theme', isDark() ? 'dark' : 'light'); } catch (e) {}
-    setThemeIcon();
-    applyChartTheme();
-});
-
-// ---------- tanggal & sapaan ----------
-(function () {
-    const now = new Date();
-    $('date-day').innerText  = now.toLocaleDateString('id-ID', { weekday: 'long' });
-    $('date-full').innerText = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-    const h = now.getHours();
-    const s = h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 18 ? 'Selamat sore' : 'Selamat malam';
-    $('greet-time').innerText = s + ', semangat bekerja hari ini!';
-})();
-
-// ---------- status pills ----------
-const PILL_STYLE = {
-    ok:   { box: 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400', dot: 'bg-emerald-500 animate-pulse' },
-    warn: { box: 'border-amber-200 bg-amber-50 text-amber-600 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-400',             dot: 'bg-amber-500 animate-pulse' },
-    down: { box: 'border-red-200 bg-red-50 text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400',                         dot: 'bg-red-500 animate-pulse' },
-    idle: { box: 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400',                dot: 'bg-slate-400 dark:bg-slate-500' },
-};
-function pill(id, state, text) {
-    const el = $(id), st = PILL_STYLE[state] || PILL_STYLE.idle;
-    el.className = 'flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold ' + st.box;
-    el.children[0].className = 'w-2 h-2 rounded-full ' + st.dot;
-    el.children[1].innerText = text;
-}
-
-// ---------- warna ambang ----------
-function toneVolt(wrapId, v) {
-    const el = $(wrapId);
-    if (!el || v === undefined || v === null || isNaN(v)) return;
-    el.classList.remove('text-red-600', 'dark:text-red-400');
-    if (v < V_MIN || v > V_MAX) el.classList.add('text-red-600', 'dark:text-red-400');
-}
-function barColor(pct) { return pct >= 90 ? 'bg-red-500' : pct >= 75 ? 'bg-amber-500' : 'bg-emerald-500'; }
-
-// ---------- Chart interaktif ----------
 const METRICS = {
-    kw:   { label: 'Daya Aktif Total (kW)',      color: '#dc2626' },
-    kva:  { label: 'Daya Semu Total (kVA)',      color: '#0891b2' },
-    kvar: { label: 'Daya Reaktif Total (kVAR)',  color: '#c026d3' },
-    vavg: { label: 'Tegangan L-N Rata-rata (V)', color: '#f59e0b' },
-    iavg: { label: 'Arus Rata-rata (A)',         color: '#16a34a' },
-    pft:  { label: 'Power Factor Total',         color: '#64748b' },
-    freq: { label: 'Frekuensi (Hz)',             color: '#7c3aed' },
+  kw:['Daya aktif (kW)', d => num(d.kw)], kva:['Daya semu (kVA)', d => num(d.kva)],
+  kvar:['Daya reaktif (kVAR)', d => num(d.kvar)], vavg:['Tegangan L-N rata-rata (V)', d => avg(d.v)],
+  iavg:['Arus rata-rata (A)', d => avg(d.i)], pft:['Power factor', d => num(d.pft)],
+  freq:['Frekuensi (Hz)', d => num(d.freq)], temp:['Suhu coolant (°C)', d => num(d.temp)], fuel:['Solar (%)', d => num(d.fuel)]
 };
-const MAX_POINTS = 60;
-const buf = { t: [] };
-Object.keys(METRICS).forEach(k => buf[k] = []);
-let curMetric = 'kw';
+Object.entries(METRICS).forEach(([k, m]) => $('metric').add(new Option(m[0], k)));
 
-const trendChart = new Chart($('trendChart').getContext('2d'), {
-    type: 'line',
-    data: { labels: [], datasets: [{
-        label: METRICS.kw.label, data: [],
-        borderColor: METRICS.kw.color, backgroundColor: METRICS.kw.color + '1a',
-        borderWidth: 2, fill: true, tension: 0.35, pointRadius: 0, spanGaps: true,
-    }]},
-    options: {
-        responsive: true, maintainAspectRatio: false, animation: false,
-        plugins: { legend: { display: false } },
-        scales: {
-            y: { grid: { color: '#eef0f3' }, ticks: { color: '#94a3b8' } },
-            x: { grid: { color: '#eef0f3' }, ticks: { color: '#94a3b8', maxRotation: 0, autoSkip: true, maxTicksLimit: 8 } }
-        }
-    }
-});
-setThemeIcon();
-applyChartTheme();
-
-// ---------- muat histori dari Google Sheets saat halaman dibuka ----------
-async function loadHistory() {
-    if (!HISTORY_URL) return;
-    try {
-        const r = await fetch(HISTORY_URL + '?n=' + HISTORY_POINTS);
-        const h = await r.json();
-        if (!Array.isArray(h.t) || !h.t.length) return;
-        buf.t = h.t;
-        ['kw', 'kva', 'kvar', 'vavg', 'iavg', 'pft', 'freq'].forEach(k => {
-            buf[k] = Array.isArray(h[k]) ? h[k] : [];
-        });
-        refreshChart();
-        console.log('Histori dimuat:', h.t.length, 'titik');
-    } catch (e) { console.warn('Gagal memuat histori Sheets:', e); }
+function status(i) {
+  const s = state[i], d = s.data;
+  if (s.offline) return ['offline', 'Offline'];
+  if (!s.lastAt) return ['wait', 'Menunggu data'];
+  if (Date.now() - s.lastAt > STALE_MS) return ['offline', 'Sinyal hilang'];
+  if (d.status && d.status !== 'ONLINE') return ['fault', 'Gangguan meter'];
+  return num(d.rpm) > 100 || avg(d.v) > 50 ? ['run', 'Beroperasi'] : ['standby', 'Siaga'];
 }
-loadHistory();
+const load = i => num(state[i].data.kva) === null ? null : state[i].data.kva / cfg.units[i].kva * 100;
 
-function avgOf(arr) {
-    if (!Array.isArray(arr)) return null;
-    const n = arr.filter(x => typeof x === 'number');
-    return n.length ? n.reduce((a, b) => a + b, 0) / n.length : null;
-}
-function pushBuf(d) {
-    buf.t.push(new Date().toLocaleTimeString('id-ID', { hour12: false }));
-    buf.kw.push(typeof d.kw === 'number' ? d.kw : null);
-    buf.kva.push(typeof d.kva === 'number' ? d.kva : null);
-    buf.kvar.push(typeof d.kvar === 'number' ? d.kvar : null);
-    buf.vavg.push(avgOf(d.v));
-    buf.iavg.push(avgOf(d.i));
-    buf.pft.push(typeof d.pft === 'number' ? d.pft : null);
-    buf.freq.push(typeof d.freq === 'number' ? d.freq : null);
-    if (buf.t.length > MAX_POINTS) { buf.t.shift(); Object.keys(METRICS).forEach(k => buf[k].shift()); }
-    refreshChart();
-}
-function refreshChart() {
-    const m = METRICS[curMetric], ds = trendChart.data.datasets[0];
-    ds.label = m.label; ds.borderColor = m.color; ds.backgroundColor = m.color + '1a';
-    ds.data = buf[curMetric];
-    trendChart.data.labels = buf.t;
-    trendChart.update();
-}
-$('chart-metric').addEventListener('change', e => { curMetric = e.target.value; refreshChart(); });
-$('chart-clear').addEventListener('click', () => {
-    buf.t.length = 0; Object.keys(METRICS).forEach(k => buf[k].length = 0); refreshChart();
-});
-
-// ---------- render payload ----------
-function renderData(d) {
-    if (Array.isArray(d.v))   { set('v1', d.v[0],1);   set('v2', d.v[1],1);   set('v3', d.v[2],1);
-                                toneVolt('v1w', d.v[0]); toneVolt('v2w', d.v[1]); toneVolt('v3w', d.v[2]); }
-    if (Array.isArray(d.vll)) { set('vll1',d.vll[0],1); set('vll2',d.vll[1],1); set('vll3',d.vll[2],1); }
-    if (Array.isArray(d.i))   { set('i1', d.i[0],2);   set('i2', d.i[1],2);   set('i3', d.i[2],2); }
-    if (Array.isArray(d.pf))  { set('pf1',d.pf[0],2);  set('pf2',d.pf[1],2);  set('pf3',d.pf[2],2); }
-    if (Array.isArray(d.p))   { set('p1', d.p[0],2);   set('p2', d.p[1],2);   set('p3', d.p[2],2); }
-    if (Array.isArray(d.s))   { set('s1', d.s[0],2);   set('s2', d.s[1],2);   set('s3', d.s[2],2); }
-    set('i-n', d.in, 2);
-
-    if (Array.isArray(d.s)) {
-        const ratedPhase = RATED_KVA / 3;
-        for (let k = 0; k < 3; k++) {
-            if (typeof d.s[k] !== 'number') continue;
-            const pct = Math.max(0, Math.min(100, Math.round((d.s[k] / ratedPhase) * 100)));
-            set('load' + (k + 1), pct);
-            const bar = $('bar' + (k + 1));
-            bar.style.width = pct + '%';
-            bar.className = 'h-full rounded-full transition-all duration-500 ' + barColor(pct);
-        }
-    }
-
-    set('main-freq', d.freq, 2);
-    set('main-pft',  d.pft,  2);
-    set('total-kw',  d.kw,   2);
-    set('total-kvar',d.kvar, 2);
-    set('total-kva', d.kva,  2);
-
-    if (typeof d.kva === 'number') {
-        const pct = Math.round((d.kva / RATED_KVA) * 100);
-        $('capacity-pct').innerText = pct + '%';
-        $('capacity-bar').style.width = Math.min(pct, 100) + '%';
-    }
-
-    // Engine / DeepSea
-    set('eng-rpm',  (d.rpm  === undefined || d.rpm  === null) ? undefined : Math.round(d.rpm));
-    set('eng-temp', (d.temp === undefined || d.temp === null) ? undefined : Math.round(d.temp));
-    set('eng-press',   d.oil,  1);
-    set('eng-fuel',    d.fuel, 1);
-    set('eng-runtime', d.runtime, 1);
-    const dseOk = [d.rpm, d.temp, d.oil, d.fuel].some(x => typeof x === 'number');
-    $('dse-dot').className = 'w-2 h-2 rounded-full ' + (dseOk ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300 dark:bg-slate-600');
-    const dseSt = $('dse-status');
-    dseSt.innerText = dseOk ? 'DSE TERHUBUNG' : 'DSE: BELUM TERSAMBUNG';
-    dseSt.className = (dseOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400') + ' font-semibold';
-    pill('pill-dse', dseOk ? 'ok' : 'idle', dseOk ? 'DeepSea: terhubung' : 'DeepSea: belum tersambung');
-
-    // status komunikasi Modbus RTU (ESP32 + meter)
-    if (d.status === 'ONLINE' || !d.status) pill('pill-esp', 'ok', 'Modbus RTU: ONLINE');
-    else pill('pill-esp', 'warn', 'Modbus RTU — ' + d.status);
-
-    pushBuf(d);
-    lastUpdate = Date.now();
-    $('last-update').innerText = new Date().toLocaleTimeString('id-ID', { hour12: false });
+function alarms(i) {
+  const st = status(i), d = state[i].data, a = [];
+  if (st[0] === 'wait') return a;
+  if (st[0] === 'offline') return ['Komunikasi terputus'];
+  if (st[0] === 'fault') a.push('Status meter: ' + d.status);
+  if (st[0] === 'run') {
+    ['R', 'S', 'T'].forEach((p, k) => { const v = at(d.v, k); if (v !== null && (v < LIMIT.vMin || v > LIMIT.vMax)) a.push(`Tegangan fasa ${p}: ${fmt(v, 1, 'V')}`); });
+    const f = num(d.freq); if (f !== null && (f < LIMIT.fMin || f > LIMIT.fMax)) a.push('Frekuensi: ' + fmt(f, 2, 'Hz'));
+    if (num(d.rpm) > 100 && num(d.oil) !== null && d.oil < LIMIT.oilMin) a.push('Tekanan oli rendah: ' + fmt(d.oil, 1, 'bar'));
+    if (load(i) > LIMIT.loadMax) a.push('Beban tinggi: ' + fmt(load(i), 0, '%'));
+  }
+  if (num(d.temp) > LIMIT.tempMax) a.push('Suhu coolant tinggi: ' + fmt(d.temp, 0, '°C'));
+  if (num(d.fuel) !== null && d.fuel < LIMIT.fuelMin) a.push('Solar rendah: ' + fmt(d.fuel, 0, '%'));
+  return a;
 }
 
-// ---------- koneksi MQTT ----------
-const client = mqtt.connect(MQTT_CONFIG.url, MQTT_CONFIG.options);
+function badge(el, cls, text) {
+  el.className = cls;
+  const dot = document.createElement('span'); dot.className = 'dot';
+  el.replaceChildren(dot, document.createTextNode(text));
+}
+function setBar(el, pct, bad) { el.style.width = clamp(pct) + '%'; el.style.background = bad ? 'var(--bad)' : 'var(--ok)'; }
 
-client.on('connect', () => {
-    pill('pill-broker', 'ok', 'Server: terhubung');
-    client.subscribe([MQTT_CONFIG.topic, MQTT_CONFIG.statusTopic]);
-});
-client.on('reconnect', () => pill('pill-broker', 'warn', 'Server: reconnecting...'));
-client.on('offline',   () => pill('pill-broker', 'down', 'Server: terputus'));
-client.on('error', (e) => { console.error('MQTT error:', e); pill('pill-broker', 'down', 'Server: gagal konek'); });
+// ---------- kartu genset ----------
+function buildFleet() {
+  $('fleet').replaceChildren(...cfg.units.map((u, i) => {
+    const b = document.createElement('button');
+    b.className = 'unit'; b.type = 'button'; b.style.setProperty('--c', u.color);
+    b.innerHTML = `<div class="top"><div><strong></strong><small data-k="loc"></small></div>
+      <svg viewBox="0 0 64 40" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M4 34h56M8 34V13h48v21M16 13V5h7v8M14 19h15v9H14zM35 19h15M35 23.5h15M35 28h15"/></svg></div>
+      <div class="kw"><span data-k="kw"></span> <small>kW</small></div><div class="bar"><i></i></div>
+      <div class="foot"><span data-k="status"></span><span data-k="info" class="muted"></span></div>`;
+    b.querySelector('strong').textContent = u.name;
+    b.querySelector('[data-k=loc]').textContent = u.loc;
+    b.onclick = () => select(i);
+    return b;
+  }));
+}
+function renderFleet() {
+  let running = 0, total = 0, hasKw = false, count = 0;
+  [...$('fleet').children].forEach((b, i) => {
+    const d = state[i].data, st = status(i), a = alarms(i), q = k => b.querySelector(`[data-k=${k}]`);
+    b.setAttribute('aria-pressed', i === cfg.selected);
+    q('kw').textContent = fmt(d.kw, 1);
+    badge(q('status'), st[0], st[1]);
+    q('info').textContent = a.length ? a.length + ' alarm' : 'Solar ' + fmt(d.fuel, 0, '%');
+    setBar(b.querySelector('.bar i'), load(i), load(i) > LIMIT.loadMax);
+    if (st[0] === 'run') { running++; if (num(d.kw) !== null) { total += d.kw; hasKw = true; } }
+    count += a.length;
+  });
+  $('sumRun').textContent = running + '/4';
+  $('sumKw').textContent = hasKw ? fmt(total, 1) : '–';
+  $('sumAlarm').textContent = count;
+}
 
-client.on('message', (topic, message) => {
-    const raw = message.toString();
-    if (topic === MQTT_CONFIG.statusTopic) {
-        if (raw.toLowerCase().includes('offline')) pill('pill-esp', 'down', 'Modbus RTU: OFFLINE (LWT)');
-        return;
-    }
-    try { renderData(JSON.parse(raw)); }
-    catch (err) { console.error('Payload bukan JSON valid:', raw, err); }
-});
+// ---------- detail ----------
+function renderDetail() {
+  const i = cfg.selected, u = cfg.units[i], s = state[i], d = s.data, st = status(i), L = load(i);
+  document.documentElement.style.setProperty('--accent', u.color);
+  $('name').textContent = u.name; $('loc').textContent = u.loc;
+  badge($('status'), 'status ' + st[0], st[1]);
+  $('last').textContent = s.lastAt ? time(s.lastAt) : '–';
+  $('detail').classList.toggle('stale', st[0] === 'offline' || st[0] === 'wait');
+  $('loadPct').textContent = fmt(L, 0, '%'); $('rated').textContent = 'dari ' + u.kva + ' kVA';
+  $('arc').style.strokeDasharray = 377 * clamp(L) / 100 + ' 503';
+  $('arc').style.stroke = L > LIMIT.loadMax ? 'var(--bad)' : 'var(--accent)';
+  const put = (id, v, dg, unit) => $(id).textContent = fmt(v, dg, unit);
+  put('kw', d.kw, 1, 'kW'); put('kva', d.kva, 1, 'kVA'); put('kvar', d.kvar, 1, 'kVAR');
+  put('freq', d.freq, 2, 'Hz'); put('pft', d.pft, 2);
+  put('fuel', d.fuel, 0, '%'); put('rpm', d.rpm, 0, 'rpm'); put('temp', d.temp, 0, '°C');
+  put('oil', d.oil, 1, 'bar'); put('runtime', d.runtime, 1, 'jam'); put('neutral', d.in, 2, 'A');
+  $('meter').textContent = d.status || (s.lastAt ? 'ONLINE' : '–');
+  $('fuelFill').style.height = clamp(d.fuel) + '%';
+  setBar($('rpmBar'), d.rpm / 1800 * 100, false);
+  setBar($('tempBar'), d.temp / 120 * 100, d.temp > LIMIT.tempMax);
+  setBar($('oilBar'), d.oil / 8 * 100, d.rpm > 100 && num(d.oil) !== null && d.oil < LIMIT.oilMin);
+  [0, 1, 2].forEach(k => put('vll' + k, at(d.vll, k), 0, 'V'));
+  const rows = [['Tegangan L-N', d.v, 1, 'V'], ['Arus', d.i, 1, 'A'], ['Power factor', d.pf, 2, ''], ['Daya aktif', d.p, 2, 'kW'], ['Daya semu', d.s, 2, 'kVA']];
+  const q = [0, 1, 2].map(k => {
+    const asli = at(d.q, k), P = at(d.p, k), S = at(d.s, k);
+    if (asli !== null) return asli;
+    return P === null || S === null ? null : Math.sqrt(Math.max(0, S * S - P * P));
+  });
+  rows.splice(4, 0, ['Daya reaktif', q, 2, 'kVAR']);
+  $('phases').innerHTML = rows.map(r => `<tr><td>${r[0]}</td>${[0, 1, 2].map(k => `<td>${fmt(at(r[1], k), r[2], r[3])}</td>`).join('')}</tr>`).join('');
+  const a = alarms(i);
+  $('alarms').replaceChildren(...(a.length ? a : [st[0] === 'wait' ? 'Belum ada data dari genset ini.' : 'Tidak ada alarm.']).map(t => {
+    const li = document.createElement('li'); li.textContent = t; li.className = a.length ? 'fault' : 'muted'; return li;
+  }));
+}
 
+// ---------- grafik ----------
+const chart = new Chart($('chart'), {type:'line', data:{labels:[], datasets:[]}, options:{
+  responsive:true, maintainAspectRatio:false, animation:false, interaction:{mode:'index', intersect:false},
+  plugins:{legend:{display:false, labels:{}}}, scales:{x:{grid:{display:false}, ticks:{maxTicksLimit:7, maxRotation:0}}, y:{grid:{}, ticks:{}}}
+}});
+function renderChart() {
+  const m = $('metric').value, cmp = $('compare').checked, i = cfg.selected;
+  const ds = (label, color, data, fill) => ({label, data, borderColor:color, backgroundColor:color + '22', fill, borderWidth:2, pointRadius:0, tension:.25});
+  const h = cmp ? fleetHist : state[i].hist;
+  chart.data.labels = h.map(p => p.t);
+  chart.data.datasets = cmp ? cfg.units.map((u, k) => ds(u.name, u.color, h.map(p => p.v[k][m]), false))
+    : [ds(METRICS[m][0], cfg.units[i].color, h.map(p => p[m]), true)];
+  const css = getComputedStyle(document.documentElement), c = css.getPropertyValue('--muted').trim();
+  chart.options.plugins.legend.display = cmp; chart.options.plugins.legend.labels.color = c;
+  chart.options.scales.x.ticks.color = chart.options.scales.y.ticks.color = c;
+  chart.options.scales.y.grid.color = css.getPropertyValue('--line').trim();
+  chart.update();
+}
+const snapshot = d => Object.fromEntries(Object.entries(METRICS).map(([k, m]) => [k, m[1](d)]));
+
+async function loadHistory(i) {
+  const url = cfg.units[i].history, target = state[i];
+  if (!url || cfg.demo) return;
+  try {
+    const h = await (await fetch(url + '?n=' + MAX_POINTS)).json();
+    if (!Array.isArray(h.t) || state[i] !== target) return;
+    const old = h.t.map((t, k) => ({t, ...Object.fromEntries(Object.keys(METRICS).map(m => [m, at(h[m], k)]))}));
+    target.hist = old.concat(target.hist).slice(-MAX_POINTS);
+    renderChart();
+  } catch (e) { console.warn('Histori gagal dimuat:', cfg.units[i].name, e); }
+}
+
+// ---------- data masuk ----------
+function receive(i, d, retained) {
+  if (!d || typeof d !== 'object') return;
+  const s = state[i]; s.data = d;
+  if (!retained) {
+    s.lastAt = Date.now(); s.offline = false;
+    s.hist.push({t:time(s.lastAt), ...snapshot(d)});
+    if (s.hist.length > MAX_POINTS) s.hist.shift();
+  }
+  renderFleet();
+  if (i === cfg.selected) { renderDetail(); if (!$('compare').checked) renderChart(); }
+}
+const statusTopic = t => t.replace(/\/telemetry$/, '/status');
+const topics = () => [...new Set(cfg.units.flatMap(u => [u.topic, statusTopic(u.topic)]))];
+function connect() {
+  if (client) { client.end(true); client = null; }
+  if (cfg.demo) return badge($('broker'), 'standby', 'Demo');
+  if (typeof mqtt === 'undefined') return badge($('broker'), 'offline', 'Pustaka MQTT gagal dimuat');
+  const c = client = mqtt.connect(MQTT_URL, MQTT_OPT);
+  const show = (cls, t) => { if (c === client) badge($('broker'), cls, t); };
+  c.on('connect', () => { show('run', 'Server terhubung'); c.subscribe(topics(), e => { if (e) console.error('Subscribe gagal:', e); }); });
+  c.on('reconnect', () => show('standby', 'Menghubungkan ulang'));
+  c.on('offline', () => show('offline', 'Server terputus'));
+  c.on('error', e => { console.error(e); show('offline', 'Gagal terhubung'); });
+  c.on('message', (topic, msg, packet) => {
+    if (c !== client) return;
+    const raw = msg.toString();
+    cfg.units.forEach((u, i) => {
+      if (topic === u.topic) {
+        try { receive(i, JSON.parse(raw), packet.retain); } catch (e) { console.error('Payload tidak valid:', topic, e); }
+      } else if (topic === statusTopic(u.topic)) {
+        state[i].offline = raw.toLowerCase().includes('offline'); renderFleet(); renderDetail();
+      }
+    });
+  });
+}
+
+// ---------- demo ----------
+function demoTick() {
+  if (!cfg.demo) return;
+  cfg.units.forEach((u, i) => {
+    const r = n => (Math.random() - .5) * n, on = i !== 2;
+    const kva = on ? u.kva * [.58, .72, 0, .41][i] + r(12) : 0, pf = on ? .88 + r(.03) : 0, kw = kva * pf;
+    const v = [0, 1, 2].map(() => on ? 226 + r(5) : 0), s = [.34, .32, .34].map(x => kva * x);
+    receive(i, {v, vll:v.map(x => x * 1.732), i:s.map((x, k) => on ? x * 1000 / v[k] : 0), pf:[pf, pf, pf], p:s.map(x => x * pf), s,
+      in:on ? 8 + r(3) : 0, kw, kva, kvar:Math.sqrt(Math.max(0, kva * kva - kw * kw)), pft:pf, freq:on ? 50 + r(.2) : 0,
+      rpm:on ? 1500 + r(8) : 0, temp:on ? 81 + r(3) : 32, oil:on ? 4.3 + r(.2) : 0, fuel:[76, 54, 88, 14][i], runtime:[1240.5, 2318.2, 845, 3120.7][i], status:'ONLINE'}, false);
+  });
+}
+
+// ---------- pilihan dan tampilan ----------
+function select(i) { cfg.selected = i; history.replaceState(null, '', '#g' + (i + 1)); save(); renderFleet(); renderDetail(); renderChart(); }
+function applyView() {
+  document.documentElement.dataset.theme = cfg.theme; $('demoBanner').hidden = !cfg.demo;
+  cfg.widgets.forEach((w, n) => { const el = $('w-' + w.id); if (el) { el.hidden = !w.on; el.style.order = n; } });
+  clearInterval(rotateTimer);
+  if (cfg.rotate) rotateTimer = setInterval(() => { if (!$('settings').open) select((cfg.selected + 1) % 4); }, cfg.rotate * 1000);
+  buildFleet(); renderFleet(); renderDetail(); renderChart();
+}
+function start() { state = cfg.units.map(blank); fleetHist = []; applyView(); connect(); cfg.units.forEach((_, i) => loadHistory(i)); demoTick(); }
+
+// ---------- kustomisasi ----------
+let draft;
+function widgetFields() {
+  $('widgetFields').replaceChildren(...draft.map((w, n) => {
+    const row = document.createElement('div'); row.className = 'opt';
+    row.innerHTML = `<input type="checkbox" id="cw${n}" ${w.on ? 'checked' : ''}><span><label for="cw${n}">${WIDGETS[w.id]}</label></span><button type="button" class="btn" aria-label="Naikkan">↑</button><button type="button" class="btn" aria-label="Turunkan">↓</button>`;
+    row.querySelector('input').onchange = e => w.on = e.target.checked;
+    row.querySelectorAll('button').forEach((b, k) => b.onclick = () => {
+      const to = n + (k ? 1 : -1); if (to < 0 || to >= draft.length) return;
+      [draft[n], draft[to]] = [draft[to], draft[n]]; widgetFields();
+    });
+    return row;
+  }));
+}
+$('openSettings').onclick = () => {
+  draft = copy(cfg.widgets); widgetFields();
+  $('unitFields').replaceChildren(...cfg.units.map((u, i) => {
+    const f = document.createElement('fieldset');
+    f.innerHTML = `<legend>Genset ${i + 1}</legend><label>Nama<input name="name" required></label><label>Lokasi<input name="loc"></label>
+      <label>Kapasitas (kVA)<input name="kva" type="number" min="1" step="any" required></label><label>Warna<input name="color" type="color"></label>
+      <label class="wide">Topik MQTT telemetry<input name="topic" required pattern="[^+#]+"></label><label class="wide">URL histori (opsional)<input name="history" type="url"></label>`;
+    f.querySelectorAll('input').forEach(x => x.value = u[x.name]);
+    return f;
+  }));
+  $('rotate').value = cfg.rotate; $('demo').checked = cfg.demo; $('settings').showModal();
+};
+$('form').onsubmit = e => {
+  e.preventDefault();
+  cfg.units = [...$('unitFields').children].map(f => {
+    const u = {}; f.querySelectorAll('input').forEach(x => u[x.name] = x.value.trim()); u.kva = Number(u.kva); return u;
+  });
+  cfg.widgets = draft; cfg.rotate = Number($('rotate').value); cfg.demo = $('demo').checked;
+  save(); $('settings').close(); start();
+};
+$('cancel').onclick = () => $('settings').close();
+$('reset').onclick = () => { if (confirm('Kembalikan semua pengaturan ke awal?')) { cfg = defaults(); save(); $('settings').close(); start(); } };
+$('themeBtn').onclick = () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; save(); document.documentElement.dataset.theme = cfg.theme; renderChart(); };
+$('metric').onchange = $('compare').onchange = renderChart;
+
+setInterval(demoTick, 2000);
+setInterval(() => { $('clock').textContent = new Date().toLocaleString('id-ID', {dateStyle:'medium', timeStyle:'short'}); renderFleet(); renderDetail(); }, 1000);
 setInterval(() => {
-    if (client.connected && lastUpdate && (Date.now() - lastUpdate > STALE_MS)) {
-        pill('pill-esp', 'down', 'Modbus RTU: sinyal hilang (data basi)');
-    }
-}, 2000);
+  fleetHist.push({t:time(Date.now()), v:cfg.units.map((_, i) => snapshot(['run', 'standby'].includes(status(i)[0]) ? state[i].data : {}))});
+  if (fleetHist.length > MAX_POINTS) fleetHist.shift();
+  if ($('compare').checked) renderChart();
+}, 5000);
+start();
 </script>
 </body>
 </html>
