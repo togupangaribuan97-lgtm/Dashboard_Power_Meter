@@ -1071,6 +1071,146 @@ $('reset').onclick = () => { if (confirm('Kembalikan semua pengaturan ke awal?')
 $('themeBtn').onclick = () => { cfg.theme = cfg.theme === 'dark' ? 'light' : 'dark'; save(); document.documentElement.dataset.theme = cfg.theme; renderChart(); };
 $('metric').onchange = $('compare').onchange = renderChart;
 
+// ========== DEEPSEA: BEBAN GENERATOR, ALARM, SIMULASI ==========
+// kode: [teks DSE, arti, pemeriksaan awal, awalan alarm dashboard yang sama]
+const DSE = {
+  EMERGENCY_STOP:['Emergency Stop', 'Tombol darurat ditekan', 'Pastikan area aman, lalu periksa tombol darurat'],
+  LOW_OIL_PRESSURE:['Low Oil Pressure', 'Tekanan oli rendah', 'Periksa level oli, kebocoran, dan sensor', 'Tekanan oli'],
+  HIGH_COOLANT_TEMP:['High Coolant Temperature', 'Suhu coolant tinggi', 'Tunggu dingin, lalu periksa coolant, radiator, dan kipas', 'Suhu coolant'],
+  FAIL_TO_START:['Fail To Start', 'Genset gagal start', 'Periksa aki, solar, dan motor starter'],
+  FAIL_TO_STOP:['Fail To Stop', 'Genset gagal berhenti', 'Periksa solenoid atau sistem stop'],
+  OVER_SPEED:['Over Speed', 'Putaran terlalu tinggi', 'Periksa governor dan sensor putaran'],
+  UNDER_SPEED:['Under Speed', 'Putaran terlalu rendah', 'Periksa beban, solar, dan governor'],
+  GEN_UNDER_FREQ:['Generator Under Frequency', 'Frekuensi rendah', 'Periksa beban dan governor', 'Frekuensi'],
+  GEN_OVER_FREQ:['Generator Over Frequency', 'Frekuensi tinggi', 'Periksa governor', 'Frekuensi'],
+  GEN_UNDER_VOLT:['Generator Under Voltage', 'Tegangan rendah', 'Periksa AVR dan beban', 'Tegangan'],
+  GEN_OVER_VOLT:['Generator Over Voltage', 'Tegangan tinggi', 'Periksa AVR', 'Tegangan'],
+  GEN_OVER_CURRENT:['Generator Over Current', 'Arus berlebih', 'Kurangi beban, periksa hubung singkat', 'Beban tinggi'],
+  BATT_LOW_VOLT:['Battery Low Voltage', 'Tegangan aki rendah', 'Periksa aki, terminal, dan charger'],
+  CHARGE_FAIL:['Charge Alternator Failure', 'Pengisian aki gagal', 'Periksa V-belt dan alternator pengisian'],
+  LOW_FUEL:['Low Fuel Level', 'Solar rendah', 'Isi solar, periksa kebocoran', 'Solar rendah'],
+  ECU_FAULT:['ECU Fault', 'Gangguan dari ECU mesin', 'Cocokkan SPN/FMI dengan manual mesin']
+};
+const LEVEL = {warning:'Peringatan', trip:'Trip listrik', shutdown:'Shutdown'};
+const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const dseAlarms = i => (Array.isArray(state[i].data.alarms) ? state[i].data.alarms : []).filter(a => a && a.code).map(a => {
+  const x = DSE[a.code] || [a.code, 'Alarm belum terdaftar', 'Periksa layar modul DeepSea'];
+  return {...a, level:LEVEL[a.level] ? a.level : 'warning', en:x[0], name:x[1], fix:x[2], dup:x[3]};
+});
+
+document.head.insertAdjacentHTML('beforeend', `<style>
+.trouble{color:var(--bad)}.trouble .dot{background:var(--bad)}
+.sub{margin:20px 0 10px;font-size:13px;font-weight:700}
+.dsegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.dsegrid .metric b{font-size:18px;margin-bottom:0}
+.lamp{display:flex;align-items:center;font-size:12px;padding:10px;border:1px solid var(--line);border-radius:9px;color:var(--muted)}
+.lamp.on{color:var(--lc);border-color:var(--lc);font-weight:700}.lamp.on .dot{background:var(--lc);box-shadow:0 0 9px var(--lc)}
+.dsealarm{border:1px solid var(--line);border-left:4px solid var(--lc);border-radius:9px;padding:12px;margin-top:8px;font-size:12px;line-height:1.6}
+.dsealarm b{font-size:14px}.dsealarm code{color:var(--lc)}
+#simBar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 24px;background:var(--panel);border-bottom:1px solid var(--line);font-size:12px}
+#simInfo{flex:1;min-width:220px}
+</style>`);
+
+$('w-engine').insertAdjacentHTML('beforeend', `<div class="live">
+  <div class="sub">Beban Generator (Generator Load)</div>
+  <div class="dsegrid">
+    <div class="metric"><small>Energi aktif</small><b id="kwh"></b></div>
+    <div class="metric"><small>Energi semu</small><b id="kvah"></b></div>
+    <div class="metric"><small>Energi reaktif</small><b id="kvarh"></b></div>
+    <div class="metric"><small>Jumlah start</small><b id="starts"></b></div>
+  </div>
+  <div class="sub">Indikator DeepSea</div><div class="dsegrid" id="lamps"></div>
+  <div class="sub">Kode error DeepSea</div><div id="dseList"></div>
+</div>`);
+
+function renderDse() {
+  const i = cfg.selected, d = state[i].data, st = status(i)[0], a = dseAlarms(i);
+  [['kwh', 'kWh'], ['kvah', 'kVAh'], ['kvarh', 'kVArh']].forEach(([k, u]) => $(k).textContent = fmt(d[k], 1, u));
+  $('starts').textContent = fmt(d.starts, 0, 'kali');
+  if (num(d.runtime) !== null) {
+    const m = Math.round(d.runtime * 60);
+    $('runtime').textContent = fmt(Math.floor(m / 60), 0, 'jam') + ' ' + m % 60 + ' menit';
+  }
+  $('lamps').innerHTML = [
+    ['Genset tersedia', ['run', 'standby'].includes(st), '--ok'],
+    ['Gagal start', a.some(x => x.code === 'FAIL_TO_START'), '--bad'],
+    ['Peringatan umum', a.some(x => x.level === 'warning'), '--warn'],
+    ['Shutdown umum', a.some(x => x.level === 'shutdown'), '--bad']
+  ].map(([t, on, c]) => `<div class="lamp ${on ? 'on' : ''}" style="--lc:var(${c})"><span class="dot"></span>${t}</div>`).join('');
+  $('dseList').innerHTML = a.length ? a.map(x => `<div class="dsealarm" style="--lc:var(${x.level === 'warning' ? '--warn' : '--bad'})">
+    <b>${esc(x.name)}</b> · ${LEVEL[x.level]}<br><code>${esc(x.code)}</code> · ${esc(x.en)}
+    ${num(x.spn) !== null ? `<br>Kode ECU: SPN ${x.spn} / FMI ${num(x.fmi) === null ? '–' : x.fmi}` : ''}
+    <br><span class="muted">Pemeriksaan: ${esc(x.fix)}</span></div>`).join('')
+    : `<small>${Array.isArray(d.alarms) ? 'Tidak ada kode error aktif.' : 'Data alarm DeepSea belum tersedia.'}</small>`;
+}
+
+const baseStatus = status, baseAlarms = alarms, baseDetail = renderDetail, baseView = applyView;
+status = i => {
+  const s = baseStatus(i);
+  return ['run', 'standby'].includes(s[0]) && dseAlarms(i).some(a => a.level !== 'warning') ? ['trouble', 'Trouble'] : s;
+};
+alarms = i => {
+  const base = baseAlarms(i);
+  if (['wait', 'offline'].includes(status(i)[0])) return base;
+  const a = dseAlarms(i);
+  return [...a.map(x => LEVEL[x.level] + ': ' + x.name), ...base.filter(t => !a.some(x => x.dup && t.startsWith(x.dup)))];
+};
+renderDetail = () => { baseDetail(); renderDse(); };
+
+// ---------- simulasi: Genset 1-2 satu lokasi, Genset 3-4 satu lokasi ----------
+const SHIFT_START = 6, SHIFT_END = 18;
+const SCEN = {
+  oil:['Tekanan oli rendah (shutdown)', {code:'LOW_OIL_PRESSURE', level:'shutdown', spn:100, fmi:1}, {}],
+  hot:['Suhu coolant tinggi (shutdown)', {code:'HIGH_COOLANT_TEMP', level:'shutdown', spn:110, fmi:0}, {temp:104}],
+  start:['Gagal start (shutdown)', {code:'FAIL_TO_START', level:'shutdown'}, {}],
+  fuel:['Solar rendah (peringatan)', {code:'LOW_FUEL', level:'warning'}, {fuel:12}],
+  charge:['Pengisian aki gagal (peringatan)', {code:'CHARGE_FAIL', level:'warning'}, {}],
+  ecu:['Gangguan ECU (peringatan)', {code:'ECU_FAULT', level:'warning', spn:110, fmi:16}, {temp:98}]
+};
+const sim = {swap:false, fault:[null, null], count:[
+  {kwh:538610.4, kvah:543976.5, kvarh:79195.8, runtime:2632.15, starts:356},
+  {kwh:512340.2, kvah:518905.7, kvarh:82310.4, runtime:2518.4, starts:341},
+  {kwh:421775.9, kvah:430118.3, kvarh:84290.1, runtime:2204.7, starts:298},
+  {kwh:409218.6, kvah:417502.8, kvarh:82755.5, runtime:2151.2, starts:287}]};
+
+function activeUnit(g) {
+  const h = new Date().getHours(), day = h >= SHIFT_START && h < SHIFT_END;
+  const u = g * 2 + (day !== sim.swap ? 0 : 1), f = sim.fault[g];
+  return f && f.unit === u && SCEN[f.key][1].level !== 'warning' ? u ^ 1 : u;
+}
+document.querySelector('header').insertAdjacentHTML('afterend', `<div id="simBar" hidden>
+  <span id="simInfo"></span><button class="btn" id="simSwap">Tukar shift</button>
+  <select id="simScen" aria-label="Jenis trouble">${Object.entries(SCEN).map(([k, x]) => `<option value="${k}">${x[0]}</option>`).join('')}</select>
+  <button class="btn" id="simRun">Simulasikan trouble</button><button class="btn" id="simClear">Pulihkan</button></div>`);
+$('simSwap').onclick = () => { sim.swap = !sim.swap; sim.fault = [null, null]; demoTick(); };
+$('simClear').onclick = () => { sim.fault = [null, null]; demoTick(); };
+$('simRun').onclick = () => {
+  const g = cfg.selected >> 1;
+  sim.fault[g] = null;
+  const unit = activeUnit(g);
+  sim.fault[g] = {unit, key:$('simScen').value};
+  select(unit); demoTick();
+};
+applyView = () => { baseView(); $('simBar').hidden = !cfg.demo; };
+
+demoTick = () => {
+  if (!cfg.demo) return;
+  const r = n => (Math.random() - .5) * n;
+  cfg.units.forEach((u, i) => {
+    const g = i >> 1, on = activeUnit(g) === i, c = sim.count[i], f = sim.fault[g];
+    const sc = f && f.unit === i ? SCEN[f.key] : null;
+    const kva = on ? u.kva * [.44, .58][g] + r(12) : 0, pf = on ? .96 + r(.02) : 0, kw = kva * pf;
+    const kvar = Math.sqrt(Math.max(0, kva * kva - kw * kw));
+    const v = [0, 1, 2].map(() => on ? 226 + r(5) : 0), s = [.34, .32, .34].map(x => kva * x);
+    if (on) { const h = 2 / 3600; c.kwh += kw * h; c.kvah += kva * h; c.kvarh += kvar * h; c.runtime += h; }
+    receive(i, {v, vll:v.map(x => x * 1.732), i:s.map((x, k) => on ? x * 1000 / v[k] : 0), pf:[pf, pf, pf], p:s.map(x => x * pf), s,
+      in:on ? 8 + r(3) : 0, kw, kva, kvar, pft:pf, freq:on ? 50 + r(.2) : 0, rpm:on ? 1500 + r(8) : 0,
+      temp:on ? 81 + r(3) : 35, oil:on ? 4.3 + r(.2) : 0, fuel:[76, 64, 88, 71][i], ...c, status:'ONLINE',
+      alarms:sc ? [sc[1]] : [], ...(sc ? sc[2] : {})}, false);
+  });
+  $('simInfo').textContent = [0, 1].map(g => { const u = cfg.units[activeUnit(g)]; return `${u.loc}: ${u.name} beroperasi`; }).join(' · ');
+};
+
 setInterval(demoTick, 2000);
 setInterval(() => { $('clock').textContent = new Date().toLocaleString('id-ID', {dateStyle:'medium', timeStyle:'short'}); renderFleet(); renderDetail(); }, 1000);
 setInterval(() => {
